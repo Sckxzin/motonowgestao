@@ -716,18 +716,26 @@ app.get('/vendas-motos/:id/termo-garantia', auth, adminOnly, async (req, res) =>
 });
 app.put('/vendas-motos/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { modelo,cor,chassi,filial_venda,filial_origem,nome_cliente,numero_cliente,valor,valor_compra,repasse,forma_pagamento,como_chegou,brinde,gasolina,santander,fornecedor,cnpj_empresa,rp,rr,emplacamento,entrega_valor,data_venda } = req.body;
+    const { modelo,cor,chassi,filial_venda,filial_origem,nome_cliente,numero_cliente,valor,valor_compra,repasse,forma_pagamento,como_chegou,brinde,gasolina,santander,fornecedor,cnpj_empresa,rp,rr,emplacamento,entrega_valor,data_venda,comissao_manual } = req.body;
     if (fornecedor && !FORNECEDORES_MOTO.includes(fornecedor)) return res.status(400).json({ error:'Fornecedor inválido' });
     const santanderEfetivo = fornecedor ? santanderDoFornecedor(fornecedor) : santander;
     const r = await db.one(
       `UPDATE vendas_motos SET modelo=COALESCE($1,modelo),cor=COALESCE($2,cor),chassi=COALESCE($3,chassi),filial_venda=COALESCE($4,filial_venda),filial_origem=COALESCE($5,filial_origem),nome_cliente=COALESCE($6,nome_cliente),numero_cliente=COALESCE($7,numero_cliente),valor=COALESCE($8,valor),valor_compra=COALESCE($9,valor_compra),repasse=COALESCE($10,repasse),forma_pagamento=COALESCE($11,forma_pagamento),como_chegou=COALESCE($12,como_chegou),brinde=COALESCE($13,brinde),gasolina=COALESCE($14,gasolina),santander=COALESCE($15,santander),cnpj_empresa=COALESCE($16,cnpj_empresa),rp=COALESCE($17,rp),rr=COALESCE($18,rr),emplacamento=COALESCE($19,emplacamento),entrega_valor=COALESCE($20,entrega_valor),data_venda=COALESCE($21,data_venda),fornecedor=COALESCE($23,fornecedor) WHERE id=$22 RETURNING *`,
       [modelo||null,cor||null,chassi||null,filial_venda||null,filial_origem||null,nome_cliente||null,numero_cliente||null,valor!=null?Number(valor):null,valor_compra!=null?Number(valor_compra):null,repasse!=null?Number(repasse):null,forma_pagamento||null,como_chegou||null,brinde!=null?brinde?1:0:null,gasolina!=null?Number(gasolina):null,santanderEfetivo!=null?santanderEfetivo?1:0:null,cnpj_empresa||null,rp!=null?rp?1:0:null,rr!=null?rr?1:0:null,emplacamento!=null?Number(emplacamento):null,entrega_valor!=null?Number(entrega_valor):null,data_venda||null,req.params.id,fornecedor||null]
     );
-    // Comissão sempre recalculada sobre o valor líquido, nunca editável direto
-    const comRows = await db.q('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [r.modelo]);
-    const valorLiquido = calcularValorLiquido({ valor:r.valor, brinde:r.brinde, gasolina:r.gasolina, entrega_valor:r.entrega_valor, emplacamento:r.emplacamento });
-    const comissaoFinal = calcularComissaoComExcedente(comRows[0], valorLiquido);
+    // Comissão normalmente é sempre recalculada sobre o valor líquido — mas o
+    // diretor pode sobrescrever à mão (inclusive zerar) mandando comissao_manual;
+    // o front já exige confirmação antes de mandar esse campo.
+    let comissaoFinal;
+    if (comissao_manual != null) {
+      comissaoFinal = Number(comissao_manual);
+    } else {
+      const comRows = await db.q('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [r.modelo]);
+      const valorLiquido = calcularValorLiquido({ valor:r.valor, brinde:r.brinde, gasolina:r.gasolina, entrega_valor:r.entrega_valor, emplacamento:r.emplacamento });
+      comissaoFinal = calcularComissaoComExcedente(comRows[0], valorLiquido);
+    }
     const r2 = await db.one('UPDATE vendas_motos SET comissao_valor=$1 WHERE id=$2 RETURNING *', [comissaoFinal, r.id]);
+    await registrarLog(req, 'EDITAR_VENDA_MOTO', 'vendas_motos', r.id, comissao_manual!=null ? `Comissão alterada manualmente para ${formatBRL(comissaoFinal)}` : `${r.modelo} - ${r.nome_cliente}`);
     res.json(r2);
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
