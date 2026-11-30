@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Topbar from '../components/Topbar';
 import useToast from '../hooks/useToast';
 import api from '../api';
-import { getUser, formatBRL, fmtDate, FILIAIS } from '../utils';
+import { getUser, formatBRL, fmtDate, FILIAIS, getFornecedor } from '../utils';
 
 const ATALHOS = [
   { label:'Hoje',        fn:() => { const d=new Date().toISOString().slice(0,10); return [d,d]; } },
@@ -152,7 +152,7 @@ export default function VendasGerais() {
             <thead><tr>
               <th>Data</th><th>Modelo</th><th>Cor</th><th>Chassi</th><th>Cliente</th><th>Telefone</th><th>CPF</th>
               <th>Valor</th><th>Compra</th><th>Repasse</th><th>Comissão</th><th>Pagamento</th><th>Como chegou</th>
-              <th>Filial venda</th><th>Filial origem</th><th>Retirada</th><th>Santander</th><th>CNPJ</th><th>RP</th><th>RR</th>
+              <th>Filial venda</th><th>Filial origem</th><th>Retirada</th><th>Fornecedor</th><th>CNPJ</th><th>RP</th><th>RR</th>
             </tr></thead>
             <tbody>
               {motosFilt.length===0 && <tr><td colSpan={20}><div className="empty"><p>Nenhuma venda de moto com esses filtros.</p></div></td></tr>}
@@ -174,7 +174,7 @@ export default function VendasGerais() {
                   <td>{v.filial_venda}</td>
                   <td>{v.filial_origem||'—'}</td>
                   <td>{v.local_retirada||v.filial_retirada||'—'}</td>
-                  <td><span className={`badge ${v.santander?'b-grn':'b-gray'}`}>{v.santander?'Sim':'Não'}</span></td>
+                  <td><span className={`badge ${getFornecedor(v)==='MOTONOW'?'b-gray':getFornecedor(v)==='EMENEZES'?'b-blu':'b-yel'}`}>{getFornecedor(v)}</span></td>
                   <td style={{fontSize:11}}>{v.cnpj_empresa||'—'}</td>
                   <td><span className={`badge ${v.rp?'b-grn':'b-gray'}`}>{v.rp?'Sim':'Não'}</span></td>
                   <td><span className={`badge ${v.rr?'b-grn':'b-gray'}`}>{v.rr?'Sim':'Não'}</span></td>

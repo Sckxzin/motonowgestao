@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Topbar from '../components/Topbar';
 import useToast from '../hooks/useToast';
 import api from '../api';
-import { getUser, formatBRL, FILIAIS, FILIAIS_VENDA, MODELOS_MOTOS } from '../utils';
+import { getUser, formatBRL, FILIAIS, FILIAIS_VENDA, MODELOS_MOTOS, FORNECEDORES, getFornecedor } from '../utils';
 
 export default function Admin() {
   const nav = useNavigate(); const user = getUser();
@@ -271,7 +271,7 @@ export default function Admin() {
                     <td><span className={`badge ${m.status==='DISPONIVEL'?'b-grn':m.status==='VENDIDA'?'b-blu':'b-yel'}`}>{m.status}</span></td>
                     <td>{formatBRL(m.valor_compra)}</td>
                     <td style={{display:'flex',gap:6}}>
-                      <button className="ab" onClick={()=>{setEditMoto(m);setEm({modelo:m.modelo,cor:m.cor||'',chassi:m.chassi,ano_moto:m.ano_moto||'',valor_compra:m.valor_compra||0,valor_minimo_venda:m.valor_minimo_venda||'',repasse:m.repasse||'',filial:m.filial||'',santander:!!m.santander,cnpj_empresa:m.cnpj_empresa||''});}}>✏️</button>
+                      <button className="ab" onClick={()=>{setEditMoto(m);setEm({modelo:m.modelo,cor:m.cor||'',chassi:m.chassi,ano_moto:m.ano_moto||'',valor_compra:m.valor_compra||0,valor_minimo_venda:m.valor_minimo_venda||'',repasse:m.repasse||'',filial:m.filial||'',fornecedor:getFornecedor(m),cnpj_empresa:m.cnpj_empresa||''});}}>✏️</button>
                       <button className="ab red" onClick={()=>excluirMoto(m.id)}>🗑</button>
                     </td>
                   </tr>
@@ -509,10 +509,10 @@ export default function Admin() {
         </div>
         <div className="g2">
           <div className="field"><label>CNPJ empresa</label><input className="inp" value={em.cnpj_empresa||''} onChange={e=>setEm({...em,cnpj_empresa:e.target.value})} /></div>
-          <div className="field" style={{justifyContent:'flex-end',display:'flex',alignItems:'center',paddingTop:20}}>
-            <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13,cursor:'pointer'}}>
-              <input type="checkbox" checked={!!em.santander} onChange={e=>setEm({...em,santander:e.target.checked})} /> Santander (Emenezes)
-            </label>
+          <div className="field"><label>Fornecedor</label>
+            <select className="inp" value={em.fornecedor||'MOTONOW'} onChange={e=>setEm({...em,fornecedor:e.target.value})}>
+              {FORNECEDORES.map(f=><option key={f} value={f}>{f}</option>)}
+            </select>
           </div>
         </div>
         <div className="mfoot">
