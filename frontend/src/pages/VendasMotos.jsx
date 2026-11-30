@@ -401,7 +401,12 @@ export default function VendasMotos() {
           gasolina:v.gasolina||0, brinde:!!v.brinde, fornecedor:getFornecedor(v),
           cnpj_empresa:v.cnpj_empresa||'',
           rp:!!v.rp, rr:!!v.rr, emplacamento:v.emplacamento||0, entrega_valor:v.entrega_valor||0,
-          data_venda:v.data_venda?v.data_venda.slice(0,10):''
+          data_venda:v.data_venda?v.data_venda.slice(0,10):'',
+          // Se a comissão gravada já não bate com o cálculo automático, foi
+          // sobrescrita manualmente antes — mantém marcado pra não reverter
+          // sozinho num próximo salvar que nem toca nesse campo.
+          editarComissao: Number(v.comissao_valor||0) !== getComissao(v, comissoes),
+          comissaoManual: String(v.comissao_valor!=null ? v.comissao_valor : getComissao(v, comissoes)),
         }); }}>✏️ Editar</button>
         <button className="ab red" onClick={()=>excluirVenda(v.id)}>🗑</button>
         {v.gc_venda_id
@@ -553,8 +558,17 @@ export default function VendasMotos() {
   async function salvarEdit() {
     if (ef.pagTipo==='FINANCIADO' && (!ef.pagBanco || !ef.pagEntrada)) { show('Selecione o banco e se teve entrada', 'err'); return; }
     if (ef.pagTipo==='FINANCIADO' && ef.pagEntrada==='COM' && !(Number(ef.pagEntradaValor)>0)) { show('Informe o valor da entrada', 'err'); return; }
+    let comissaoManualValor;
+    if (ef.editarComissao) {
+      if (ef.comissaoManual==='' || Number.isNaN(Number(ef.comissaoManual))) { show('Informe um valor de comissão válido', 'err'); return; }
+      comissaoManualValor = Number(ef.comissaoManual);
+      const confirmou = window.confirm(`Tem certeza que quer definir a comissão manualmente como ${formatBRL(comissaoManualValor)}? Isso substitui o cálculo automático.`);
+      if (!confirmou) return;
+    }
     try {
-      const payload = { ...ef, forma_pagamento: ef.pagTipo ? montarFormaPagamento(ef) : ef.forma_pagamento };
+      const { editarComissao, comissaoManual, ...resto } = ef;
+      const payload = { ...resto, forma_pagamento: ef.pagTipo ? montarFormaPagamento(ef) : ef.forma_pagamento };
+      if (ef.editarComissao) payload.comissao_manual = comissaoManualValor;
       const r = await api.put(`/vendas-motos/${edit.id}`, payload);
       setVendas(p => p.map(v => v.id===edit.id ? {...v,...r.data} : v));
       show('Salvo!'); setEdit(null);
@@ -847,6 +861,16 @@ export default function VendasMotos() {
                 </label>
               ))}
             </div>
+            <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13,cursor:'pointer',marginTop:12}}>
+              <input type="checkbox" checked={ef.editarComissao} onChange={e=>setEf({...ef,editarComissao:e.target.checked})} /> ✏️ Editar comissão manualmente (inclusive zerar)
+            </label>
+            {ef.editarComissao && (
+              <div className="field">
+                <label>Comissão (R$)</label>
+                <input className="inp" type="number" step="0.01" value={ef.comissaoManual} onChange={e=>setEf({...ef,comissaoManual:e.target.value})} />
+                <div style={{fontSize:11,color:'var(--tx3)',marginTop:4}}>⚠️ Sobrescreve o cálculo automático sobre o valor líquido.</div>
+              </div>
+            )}
             <div className="mfoot">
               <button className="btn btn-g" onClick={()=>setEdit(null)}>Cancelar</button>
               <button className="btn btn-p" onClick={salvarEdit}>💾 Salvar</button>
