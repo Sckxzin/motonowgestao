@@ -46,6 +46,7 @@ const REPASSE_MAP = {
   [normKey('BIKE S 12')]:             0,
   [normKey('SWM 400')]:               0,
   [normKey('SE1')]:                   0,
+  [normKey('BIKE S 17')]:             0,
 };
 function isRepasseObrigatorio(filial) {
   const f = String(filial||'').toUpperCase()
