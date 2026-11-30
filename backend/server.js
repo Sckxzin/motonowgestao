@@ -372,22 +372,33 @@ app.get('/nota/:id', auth, async (req, res) => {
 app.get('/motos', auth, async (_, res) => {
   res.json(await db.q('SELECT * FROM motos ORDER BY id'));
 });
+const FORNECEDORES_MOTO = ['MOTONOW', 'EMENEZES', 'SHINERAY PRAZERES'];
+// MOTONOW compra com preço próprio; EMENEZES e SHINERAY PRAZERES compram
+// financiado (preço "santander") — por isso o booleano antigo continua
+// valendo pras duas, só que agora sempre derivado do fornecedor escolhido.
+function santanderDoFornecedor(fornecedor, santanderBruto) {
+  return fornecedor ? fornecedor !== 'MOTONOW' : !!santanderBruto;
+}
 app.post('/motos', auth, adminOnly, async (req, res) => {
-  const { modelo, cor, chassi, filial, santander, cnpj_empresa, ano_moto, valor_compra, valor_minimo_venda, repasse } = req.body;
+  const { modelo, cor, chassi, filial, santander, fornecedor, cnpj_empresa, ano_moto, valor_compra, valor_minimo_venda, repasse } = req.body;
   if (!modelo||!cor||!chassi||!filial) return res.status(400).json({ error:'Dados incompletos' });
+  if (fornecedor && !FORNECEDORES_MOTO.includes(fornecedor)) return res.status(400).json({ error:'Fornecedor inválido' });
   const ex = await db.one('SELECT id FROM motos WHERE chassi=$1', [chassi]);
   if (ex) return res.status(409).json({ error:'Chassi já cadastrado' });
   let rep = repasse!=null ? Number(repasse) : null;
   if (isRepasseObrigatorio(filial)) { const r=getRepasse(modelo); if (typeof r!=='number') return res.status(400).json({ error:`Repasse não configurado: ${modelo}` }); rep=r; }
-  const r = await db.one('INSERT INTO motos(modelo,cor,chassi,filial,santander,cnpj_empresa,ano_moto,valor_compra,valor_minimo_venda,repasse) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
-    [modelo, cor, chassi, filial, santander?1:0, cnpj_empresa||null, ano_moto||null, valor_compra?Number(valor_compra):null, valor_minimo_venda?Number(valor_minimo_venda):null, rep]);
+  const r = await db.one('INSERT INTO motos(modelo,cor,chassi,filial,santander,fornecedor,cnpj_empresa,ano_moto,valor_compra,valor_minimo_venda,repasse) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *',
+    [modelo, cor, chassi, filial, santanderDoFornecedor(fornecedor,santander)?1:0, fornecedor||(santander?'EMENEZES':'MOTONOW'), cnpj_empresa||null, ano_moto||null, valor_compra?Number(valor_compra):null, valor_minimo_venda?Number(valor_minimo_venda):null, rep]);
   res.json(r);
 });
 app.post('/motos/lote', auth, adminOnly, async (req, res) => {
-  const { modelo, cor, filial, santander, cnpj_empresa, ano_moto, valor_compra, valor_minimo_venda, repasse, itens } = req.body;
+  const { modelo, cor, filial, santander, fornecedor, cnpj_empresa, ano_moto, valor_compra, valor_minimo_venda, repasse, itens } = req.body;
   if (!modelo||!filial||!Array.isArray(itens)||itens.length===0) return res.status(400).json({ error:'Dados incompletos' });
+  if (fornecedor && !FORNECEDORES_MOTO.includes(fornecedor)) return res.status(400).json({ error:'Fornecedor inválido' });
   let rep = repasse!=null ? Number(repasse) : null;
   if (isRepasseObrigatorio(filial)) { const r=getRepasse(modelo); if (typeof r!=='number') return res.status(400).json({ error:`Repasse não configurado: ${modelo}` }); rep=r; }
+  const fornecedorFinal = fornecedor||(santander?'EMENEZES':'MOTONOW');
+  const santanderFinal = santanderDoFornecedor(fornecedor,santander)?1:0;
   const client = await db.connect();
   const criadas = [], erros = [];
   try {
@@ -403,8 +414,8 @@ app.post('/motos/lote', auth, adminOnly, async (req, res) => {
       const ex = await client.query('SELECT id FROM motos WHERE chassi=$1', [chassi]);
       if (ex.rows[0]) { erros.push({ chassi, motivo:'Já cadastrado' }); continue; }
       const r = await client.query(
-        'INSERT INTO motos(modelo,cor,chassi,filial,santander,cnpj_empresa,ano_moto,valor_compra,valor_minimo_venda,repasse) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',
-        [modelo, corItem, chassi, filial, santander?1:0, cnpj_empresa||null, ano_moto||null, valor_compra?Number(valor_compra):null, valor_minimo_venda?Number(valor_minimo_venda):null, rep]
+        'INSERT INTO motos(modelo,cor,chassi,filial,santander,fornecedor,cnpj_empresa,ano_moto,valor_compra,valor_minimo_venda,repasse) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *',
+        [modelo, corItem, chassi, filial, santanderFinal, fornecedorFinal, cnpj_empresa||null, ano_moto||null, valor_compra?Number(valor_compra):null, valor_minimo_venda?Number(valor_minimo_venda):null, rep]
       );
       criadas.push(r.rows[0]);
     }
@@ -487,8 +498,8 @@ app.post('/motos/vender', auth, async (req, res) => {
       if (!jaTem.rows[0]) await client.query('INSERT INTO cliente_motos(cliente_id,chassi,modelo,cor,ano) VALUES($1,$2,$3,$4,$5)',
         [cliId, moto.chassi, moto.modelo, moto.cor, moto.ano_moto]);
     }
-    const p = await client.query(`INSERT INTO vendas_motos_pendentes(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,como_chegou,local_retirada,filial_retirada,santander,cnpj_empresa,valor_compra,repasse,comissao_valor,cliente_id,data_venda,emplacamento,entrega_km,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35) RETURNING id`,
-      [moto.id,moto.modelo,moto.cor,moto.chassi,moto.filial,filial_venda,nome_cliente,cpf||null,numero_cliente||null,Number(valor),forma_pagamento||null,brinde?1:0,gasolina?Number(gasolina):null,como_chegou||null,local_retirada||null,filial_retirada||null,moto.santander,moto.cnpj_empresa,moto.valor_compra,rep,comissao,cliId,data_venda||null,emplacamento?1:0,entrega_km?Number(entrega_km):null,end_cep||null,end_rua||null,end_numero||null,end_complemento||null,end_bairro||null,end_cidade||null,end_uf||null,termo_garantia_base64?Buffer.from(termo_garantia_base64,'base64'):null,termo_garantia_base64?termo_garantia_mime:null,termo_garantia_base64?String(termo_garantia_nome||'termo-garantia').slice(0,180):null]);
+    const p = await client.query(`INSERT INTO vendas_motos_pendentes(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,como_chegou,local_retirada,filial_retirada,santander,fornecedor,cnpj_empresa,valor_compra,repasse,comissao_valor,cliente_id,data_venda,emplacamento,entrega_km,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36) RETURNING id`,
+      [moto.id,moto.modelo,moto.cor,moto.chassi,moto.filial,filial_venda,nome_cliente,cpf||null,numero_cliente||null,Number(valor),forma_pagamento||null,brinde?1:0,gasolina?Number(gasolina):null,como_chegou||null,local_retirada||null,filial_retirada||null,moto.santander,moto.fornecedor,moto.cnpj_empresa,moto.valor_compra,rep,comissao,cliId,data_venda||null,emplacamento?1:0,entrega_km?Number(entrega_km):null,end_cep||null,end_rua||null,end_numero||null,end_complemento||null,end_bairro||null,end_cidade||null,end_uf||null,termo_garantia_base64?Buffer.from(termo_garantia_base64,'base64'):null,termo_garantia_base64?termo_garantia_mime:null,termo_garantia_base64?String(termo_garantia_nome||'termo-garantia').slice(0,180):null]);
     await client.query("UPDATE motos SET status='PENDENTE_APROVACAO' WHERE id=$1", [moto.id]);
     await client.query('COMMIT');
     res.json({ id:p.rows[0].id });
@@ -528,8 +539,8 @@ app.post('/pendentes/:id/aprovar', auth, adminOnly, async (req, res) => {
     const comRows = await client.query('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [p.modelo]);
     const valorLiquido = calcularValorLiquido({ valor:p.valor, brinde:p.brinde, gasolina:p.gasolina, entrega_valor:entregaValor, emplacamento:emplacamentoValor });
     const comissaoFinal = calcularComissaoComExcedente(comRows.rows[0], valorLiquido);
-    const novaVenda = (await client.query(`INSERT INTO vendas_motos(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,como_chegou,local_retirada,filial_retirada,santander,cnpj_empresa,valor_compra,repasse,comissao_valor,data_venda,emplacamento,entrega_km,entrega_valor,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,gc_venda_id,gc_venda_codigo,gc_cliente_id,gc_enviado_em,gc_manual,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40) RETURNING *`,
-      [p.moto_id,p.modelo,p.cor,p.chassi,p.filial_origem,p.filial_venda,p.nome_cliente,p.cpf,p.numero_cliente,p.valor,p.forma_pagamento,p.brinde,p.gasolina,p.como_chegou,p.local_retirada,p.filial_retirada,p.santander,p.cnpj_empresa,p.valor_compra,rep,comissaoFinal,
+    const novaVenda = (await client.query(`INSERT INTO vendas_motos(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,como_chegou,local_retirada,filial_retirada,santander,fornecedor,cnpj_empresa,valor_compra,repasse,comissao_valor,data_venda,emplacamento,entrega_km,entrega_valor,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,gc_venda_id,gc_venda_codigo,gc_cliente_id,gc_enviado_em,gc_manual,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41) RETURNING *`,
+      [p.moto_id,p.modelo,p.cor,p.chassi,p.filial_origem,p.filial_venda,p.nome_cliente,p.cpf,p.numero_cliente,p.valor,p.forma_pagamento,p.brinde,p.gasolina,p.como_chegou,p.local_retirada,p.filial_retirada,p.santander,p.fornecedor,p.cnpj_empresa,p.valor_compra,rep,comissaoFinal,
        p.data_venda||new Date().toISOString().slice(0,10), // ← USA DATA DA VENDA, não NOW()
        emplacamentoValor,p.entrega_km,entregaValor,
        p.end_cep,p.end_rua,p.end_numero,p.end_complemento,p.end_bairro,p.end_cidade,p.end_uf,
@@ -705,10 +716,12 @@ app.get('/vendas-motos/:id/termo-garantia', auth, adminOnly, async (req, res) =>
 });
 app.put('/vendas-motos/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { modelo,cor,chassi,filial_venda,filial_origem,nome_cliente,numero_cliente,valor,valor_compra,repasse,forma_pagamento,como_chegou,brinde,gasolina,santander,cnpj_empresa,rp,rr,emplacamento,entrega_valor,data_venda } = req.body;
+    const { modelo,cor,chassi,filial_venda,filial_origem,nome_cliente,numero_cliente,valor,valor_compra,repasse,forma_pagamento,como_chegou,brinde,gasolina,santander,fornecedor,cnpj_empresa,rp,rr,emplacamento,entrega_valor,data_venda } = req.body;
+    if (fornecedor && !FORNECEDORES_MOTO.includes(fornecedor)) return res.status(400).json({ error:'Fornecedor inválido' });
+    const santanderEfetivo = fornecedor ? santanderDoFornecedor(fornecedor) : santander;
     const r = await db.one(
-      `UPDATE vendas_motos SET modelo=COALESCE($1,modelo),cor=COALESCE($2,cor),chassi=COALESCE($3,chassi),filial_venda=COALESCE($4,filial_venda),filial_origem=COALESCE($5,filial_origem),nome_cliente=COALESCE($6,nome_cliente),numero_cliente=COALESCE($7,numero_cliente),valor=COALESCE($8,valor),valor_compra=COALESCE($9,valor_compra),repasse=COALESCE($10,repasse),forma_pagamento=COALESCE($11,forma_pagamento),como_chegou=COALESCE($12,como_chegou),brinde=COALESCE($13,brinde),gasolina=COALESCE($14,gasolina),santander=COALESCE($15,santander),cnpj_empresa=COALESCE($16,cnpj_empresa),rp=COALESCE($17,rp),rr=COALESCE($18,rr),emplacamento=COALESCE($19,emplacamento),entrega_valor=COALESCE($20,entrega_valor),data_venda=COALESCE($21,data_venda) WHERE id=$22 RETURNING *`,
-      [modelo||null,cor||null,chassi||null,filial_venda||null,filial_origem||null,nome_cliente||null,numero_cliente||null,valor!=null?Number(valor):null,valor_compra!=null?Number(valor_compra):null,repasse!=null?Number(repasse):null,forma_pagamento||null,como_chegou||null,brinde!=null?brinde?1:0:null,gasolina!=null?Number(gasolina):null,santander!=null?santander?1:0:null,cnpj_empresa||null,rp!=null?rp?1:0:null,rr!=null?rr?1:0:null,emplacamento!=null?Number(emplacamento):null,entrega_valor!=null?Number(entrega_valor):null,data_venda||null,req.params.id]
+      `UPDATE vendas_motos SET modelo=COALESCE($1,modelo),cor=COALESCE($2,cor),chassi=COALESCE($3,chassi),filial_venda=COALESCE($4,filial_venda),filial_origem=COALESCE($5,filial_origem),nome_cliente=COALESCE($6,nome_cliente),numero_cliente=COALESCE($7,numero_cliente),valor=COALESCE($8,valor),valor_compra=COALESCE($9,valor_compra),repasse=COALESCE($10,repasse),forma_pagamento=COALESCE($11,forma_pagamento),como_chegou=COALESCE($12,como_chegou),brinde=COALESCE($13,brinde),gasolina=COALESCE($14,gasolina),santander=COALESCE($15,santander),cnpj_empresa=COALESCE($16,cnpj_empresa),rp=COALESCE($17,rp),rr=COALESCE($18,rr),emplacamento=COALESCE($19,emplacamento),entrega_valor=COALESCE($20,entrega_valor),data_venda=COALESCE($21,data_venda),fornecedor=COALESCE($23,fornecedor) WHERE id=$22 RETURNING *`,
+      [modelo||null,cor||null,chassi||null,filial_venda||null,filial_origem||null,nome_cliente||null,numero_cliente||null,valor!=null?Number(valor):null,valor_compra!=null?Number(valor_compra):null,repasse!=null?Number(repasse):null,forma_pagamento||null,como_chegou||null,brinde!=null?brinde?1:0:null,gasolina!=null?Number(gasolina):null,santanderEfetivo!=null?santanderEfetivo?1:0:null,cnpj_empresa||null,rp!=null?rp?1:0:null,rr!=null?rr?1:0:null,emplacamento!=null?Number(emplacamento):null,entrega_valor!=null?Number(entrega_valor):null,data_venda||null,req.params.id,fornecedor||null]
     );
     // Comissão sempre recalculada sobre o valor líquido, nunca editável direto
     const comRows = await db.q('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [r.modelo]);
@@ -1078,6 +1091,17 @@ const migracoesProntas = (async () => { try {
   await db.run(`ALTER TABLE vendas_motos ADD COLUMN IF NOT EXISTS emplacamento REAL DEFAULT 0`);
   await db.run(`ALTER TABLE vendas_motos_pendentes ALTER COLUMN emplacamento TYPE REAL USING emplacamento::real`);
   await db.run(`ALTER TABLE vendas_motos ALTER COLUMN emplacamento TYPE REAL USING emplacamento::real`);
+  // Fornecedor (MOTONOW / EMENEZES / SHINERAY PRAZERES) — substitui o antigo
+  // checkbox binário "Financiada Santander (EMENEZES)" no cadastro de moto.
+  // A coluna booleana "santander" continua existindo e sendo usada pro cálculo
+  // de preço/líquido (EMENEZES e SHINERAY PRAZERES usam o preço financiado),
+  // só que agora é sempre derivada do fornecedor, nunca digitada direto.
+  await db.run(`ALTER TABLE motos ADD COLUMN IF NOT EXISTS fornecedor TEXT`);
+  await db.run(`ALTER TABLE vendas_motos_pendentes ADD COLUMN IF NOT EXISTS fornecedor TEXT`);
+  await db.run(`ALTER TABLE vendas_motos ADD COLUMN IF NOT EXISTS fornecedor TEXT`);
+  await db.run(`UPDATE motos SET fornecedor = CASE WHEN santander=1 THEN 'EMENEZES' ELSE 'MOTONOW' END WHERE fornecedor IS NULL`);
+  await db.run(`UPDATE vendas_motos_pendentes SET fornecedor = CASE WHEN santander=1 THEN 'EMENEZES' ELSE 'MOTONOW' END WHERE fornecedor IS NULL`);
+  await db.run(`UPDATE vendas_motos SET fornecedor = CASE WHEN santander=1 THEN 'EMENEZES' ELSE 'MOTONOW' END WHERE fornecedor IS NULL`);
   await db.run(`CREATE TABLE IF NOT EXISTS filiais (id SERIAL PRIMARY KEY, nome TEXT NOT NULL UNIQUE, ativa INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ DEFAULT NOW())`);
   const FILIAIS_SEED = ['ESCADA','IPOJUCA','RIBEIRAO','SAO JOSE','CATENDE','XEXEU','MARAGOGI','CHA GRANDE','FABRICA','TENDA','BRENO ESCADA','DIRETORIA','DISTRIBUIÇÃO'];
   for (const nome of FILIAIS_SEED) {
@@ -1189,11 +1213,13 @@ app.delete('/reciclagem/:id', auth, adminOnly, async (req, res) => {
 
 app.put('/motos/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { modelo,cor,chassi,ano_moto,valor_compra,valor_minimo_venda,repasse,filial,santander,cnpj_empresa } = req.body;
+    const { modelo,cor,chassi,ano_moto,valor_compra,valor_minimo_venda,repasse,filial,santander,fornecedor,cnpj_empresa } = req.body;
     if (!modelo||!chassi) return res.status(400).json({ error:'Modelo e chassi obrigatorios' });
+    if (fornecedor && !FORNECEDORES_MOTO.includes(fornecedor)) return res.status(400).json({ error:'Fornecedor inválido' });
     const motoAtual = await db.one('SELECT * FROM motos WHERE id=$1',[req.params.id]);
-    const r = await db.one('UPDATE motos SET modelo=$1,cor=$2,chassi=$3,ano_moto=$4,valor_compra=$5,valor_minimo_venda=$6,repasse=$7,filial=$8,santander=$9,cnpj_empresa=$10 WHERE id=$11 RETURNING *',
-      [modelo,cor||null,chassi,ano_moto||null,Number(valor_compra||0),valor_minimo_venda?Number(valor_minimo_venda):null,repasse?Number(repasse):null,filial||null,santander?1:0,cnpj_empresa||null,req.params.id]);
+    const fornecedorFinal = fornecedor||motoAtual.fornecedor||(santander?'EMENEZES':'MOTONOW');
+    const r = await db.one('UPDATE motos SET modelo=$1,cor=$2,chassi=$3,ano_moto=$4,valor_compra=$5,valor_minimo_venda=$6,repasse=$7,filial=$8,santander=$9,fornecedor=$10,cnpj_empresa=$11 WHERE id=$12 RETURNING *',
+      [modelo,cor||null,chassi,ano_moto||null,Number(valor_compra||0),valor_minimo_venda?Number(valor_minimo_venda):null,repasse?Number(repasse):null,filial||null,santanderDoFornecedor(fornecedorFinal)?1:0,fornecedorFinal,cnpj_empresa||null,req.params.id]);
     for (const campo of ['valor_compra','valor_minimo_venda','repasse']) {
       const vAntes=Number(motoAtual[campo]||0), vDepois=Number(r[campo]||0);
       if (vAntes!==vDepois) await db.run('INSERT INTO historico_precos(moto_id,chassi,modelo,campo,valor_anterior,valor_novo,alterado_por) VALUES($1,$2,$3,$4,$5,$6,$7)',
@@ -1357,7 +1383,7 @@ app.get('/externo/vendas-motos', externalApiAuth, async (req, res) => {
     if (como_chegou) { params.push(como_chegou); conds.push(`como_chegou ILIKE $${params.length}`); }
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
     const [vendas, comissoes] = await Promise.all([
-      db.q(`SELECT id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,valor,forma_pagamento,como_chegou,brinde,gasolina,entrega_valor,emplacamento,valor_compra,repasse,comissao_valor,data_venda FROM vendas_motos ${where} ORDER BY data_venda DESC`, params),
+      db.q(`SELECT id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,valor,forma_pagamento,como_chegou,brinde,gasolina,entrega_valor,emplacamento,valor_compra,repasse,comissao_valor,santander,fornecedor,data_venda FROM vendas_motos ${where} ORDER BY data_venda DESC`, params),
       db.q('SELECT * FROM comissoes'),
     ]);
     const out = vendas.map(v => {
@@ -1375,7 +1401,7 @@ app.get('/externo/motos', externalApiAuth, async (req, res) => {
     if (status) { params.push(status); conds.push(`status ILIKE $${params.length}`); }
     if (filial) { params.push(filial); conds.push(`filial ILIKE $${params.length}`); }
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
-    res.json(await db.q(`SELECT id,modelo,cor,chassi,filial,status,santander,valor_compra,valor_minimo_venda,repasse,negociacao_em,data_venda FROM motos ${where} ORDER BY modelo`, params));
+    res.json(await db.q(`SELECT id,modelo,cor,chassi,filial,status,santander,fornecedor,valor_compra,valor_minimo_venda,repasse,negociacao_em,data_venda FROM motos ${where} ORDER BY modelo`, params));
   } catch(e) { res.status(500).json({ error:e.message }); }
 });
 app.get('/externo/financeiro', externalApiAuth, async (req, res) => {
@@ -1407,12 +1433,12 @@ app.get('/externo/resumo', externalApiAuth, async (req, res) => {
 const RECURSOS_EXTERNOS = {
   vendas_motos: {
     tabela: 'vendas_motos',
-    campos: ['id','modelo','cor','chassi','filial_origem','filial_venda','nome_cliente','cpf','valor','forma_pagamento','como_chegou','brinde','gasolina','entrega_valor','emplacamento','valor_compra','repasse','comissao_valor','santander','data_venda'],
+    campos: ['id','modelo','cor','chassi','filial_origem','filial_venda','nome_cliente','cpf','valor','forma_pagamento','como_chegou','brinde','gasolina','entrega_valor','emplacamento','valor_compra','repasse','comissao_valor','santander','fornecedor','data_venda'],
     campoData: 'data_venda',
   },
   motos: {
     tabela: 'motos',
-    campos: ['id','modelo','cor','chassi','filial','status','santander','valor_compra','valor_minimo_venda','repasse','ano_moto','garantia_meses','negociacao_em','data_venda'],
+    campos: ['id','modelo','cor','chassi','filial','status','santander','fornecedor','valor_compra','valor_minimo_venda','repasse','ano_moto','garantia_meses','negociacao_em','data_venda'],
     campoData: 'data_venda',
   },
   financeiro: {

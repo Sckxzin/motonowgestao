@@ -92,6 +92,7 @@ input,select,textarea,button{font-family:inherit}
 .stat.red{border-color:var(--redbd)}.stat.red .sv{color:var(--red)}
 .stat.blu{border-color:rgba(59,130,246,.2)}.stat.blu .sv{color:var(--blu)}
 .stat.yel{border-color:rgba(245,158,11,.2)}.stat.yel .sv{color:var(--yel)}
+.stat.gray{border-color:var(--bd)}.stat.gray .sv{color:var(--tx2)}
 
 /* ─ GRID ─ */
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:14px}

@@ -202,6 +202,21 @@ export function getValorCompra(modelo, santander, filial) {
   return isMotocenter(filial) ? base + 100 : base;
 }
 
+// Quem financiou a compra da moto junto à distribuição — aparece no cadastro
+// de moto. MOTONOW usa o preço de compra próprio; EMENEZES e SHINERAY
+// PRAZERES usam o preço financiado (coluna "santander" do MODELOS_MOTOS) —
+// por isso o booleano "santander" continua valendo pra qualquer uma das duas.
+export const FORNECEDORES = ['MOTONOW', 'EMENEZES', 'SHINERAY PRAZERES'];
+export function fornecedorUsaPrecoSantander(fornecedor) {
+  return fornecedor !== 'MOTONOW';
+}
+// Lê o fornecedor de uma moto/venda — usa o campo novo quando existe, e cai
+// pro booleano "santander" antigo pra registros de antes dele existir.
+export function getFornecedor(obj) {
+  if (obj.fornecedor) return obj.fornecedor;
+  return (obj.santander === true || obj.santander === 1) ? 'EMENEZES' : 'MOTONOW';
+}
+
 export function formatBRL(v) {
   return Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 }

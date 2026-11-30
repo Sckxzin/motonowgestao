@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Topbar from '../components/Topbar';
 import useToast from '../hooks/useToast';
 import api from '../api';
-import { getUser, isDir, formatBRL, cidadeClass, MODELOS_MOTOS, FILIAIS, LOJAS_RETIRADA, FORMAS_PGTO, COMO_CHEGOU, BANCOS_FINANCIAMENTO, montarFormaPagamento, isRepasseObrig, getRepasse, getValorCompra, getValorMinimoVenda, calcularValorLiquido, calcularComissaoComExcedente, findComissaoRow } from '../utils';
+import { getUser, isDir, formatBRL, cidadeClass, MODELOS_MOTOS, FILIAIS, LOJAS_RETIRADA, FORMAS_PGTO, COMO_CHEGOU, BANCOS_FINANCIAMENTO, FORNECEDORES, fornecedorUsaPrecoSantander, getFornecedor, montarFormaPagamento, isRepasseObrig, getRepasse, getValorCompra, getValorMinimoVenda, calcularValorLiquido, calcularComissaoComExcedente, findComissaoRow } from '../utils';
 
 function StatusBadge({ status = '', negociadoPor = null, usuarios = [] }) {
   const cls = `badge st-${status.toLowerCase()}`;
@@ -59,7 +59,7 @@ export default function Home() {
   const [modCadP, setModCadP] = useState(false);
   const [cadPf, setCadPf] = useState({ nome:'', preco:'', cidade:'', valor_compra:'', codigo:'', tipo_moto:'' });
   const [modCadM, setModCadM] = useState(false);
-  const [cadMf, setCadMf] = useState({ modelo:'', cor:'', chassi:'', ano:'', valorCompra:'', valorMinimoVenda:'', repasse:'', filial:'', cnpj:'', santander:false });
+  const [cadMf, setCadMf] = useState({ modelo:'', cor:'', chassi:'', ano:'', valorCompra:'', valorMinimoVenda:'', repasse:'', filial:'', cnpj:'', fornecedor:'MOTONOW' });
   const [loteMode, setLoteMode] = useState(false);
   const [loteChassis, setLoteChassis] = useState('');
   const [loteResultado, setLoteResultado] = useState(null); // { criadas, erros } | null
@@ -120,7 +120,7 @@ export default function Home() {
 
   function exportarMotosExcel() {
     const header = ['Modelo','Ano','Cor','Chassi','Filial','Empresa','CNPJ','Status','Valor Compra','Valor Minimo Venda'];
-    const linhas = [header, ...motosFilt.map(m => [m.modelo, m.ano_moto, m.cor, m.chassi, m.filial, m.santander?'EMENEZES':'MOTONOW', m.cnpj_empresa||'', Number(m.valor_compra||0), Number(m.valor_minimo_venda||0)])];
+    const linhas = [header, ...motosFilt.map(m => [m.modelo, m.ano_moto, m.cor, m.chassi, m.filial, getFornecedor(m), m.cnpj_empresa||'', Number(m.valor_compra||0), Number(m.valor_minimo_venda||0)])];
     const csv = linhas.map(r => r.join(';')).join('\r\n');
     const blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'});
     const url = URL.createObjectURL(blob);
@@ -231,20 +231,20 @@ export default function Home() {
   }
 
   async function cadastrarMoto() {
-    const {modelo,cor,chassi,ano,valorCompra,valorMinimoVenda,repasse,filial,cnpj,santander} = cadMf;
+    const {modelo,cor,chassi,ano,valorCompra,valorMinimoVenda,repasse,filial,cnpj,fornecedor} = cadMf;
     if (!modelo||!cor||!chassi||!ano||!valorCompra||!filial||!cnpj) { show('Preencha todos os campos', 'err'); return; }
     let rep = repasse?Number(repasse):null;
     if (isRepasseObrig(filial)) { const r=getRepasse(modelo); if (!r) { show('Repasse não configurado para este modelo','err'); return; } rep=r; }
     try {
-      await api.post('/motos', { modelo,cor,chassi,filial,santander:!!santander,cnpj_empresa:cnpj,ano_moto:Number(ano),valor_compra:Number(valorCompra),valor_minimo_venda:valorMinimoVenda?Number(valorMinimoVenda):null,repasse:rep });
+      await api.post('/motos', { modelo,cor,chassi,filial,fornecedor,santander:fornecedorUsaPrecoSantander(fornecedor),cnpj_empresa:cnpj,ano_moto:Number(ano),valor_compra:Number(valorCompra),valor_minimo_venda:valorMinimoVenda?Number(valorMinimoVenda):null,repasse:rep });
       setModCadM(false);
-      setCadMf({modelo:'',cor:'',chassi:'',ano:'',valorCompra:'',valorMinimoVenda:'',repasse:'',filial:'',cnpj:'',santander:false});
+      setCadMf({modelo:'',cor:'',chassi:'',ano:'',valorCompra:'',valorMinimoVenda:'',repasse:'',filial:'',cnpj:'',fornecedor:'MOTONOW'});
       show('Moto cadastrada!'); loadMotos();
     } catch (e) { show(String(e), 'err'); }
   }
 
   async function cadastrarMotosLote() {
-    const {modelo,cor,ano,valorCompra,valorMinimoVenda,repasse,filial,cnpj,santander} = cadMf;
+    const {modelo,cor,ano,valorCompra,valorMinimoVenda,repasse,filial,cnpj,fornecedor} = cadMf;
     if (!modelo||!filial||!cnpj) { show('Preencha modelo, filial e CNPJ', 'err'); return; }
     const itens = loteChassis.split('\n').map(l=>l.trim()).filter(Boolean).map(linha => {
       const [chassiRaw, corRaw] = linha.split(',').map(s=>s?.trim());
@@ -255,10 +255,10 @@ export default function Home() {
     if (isRepasseObrig(filial)) { const r=getRepasse(modelo); if (!r) { show('Repasse não configurado para este modelo','err'); return; } rep=r; }
     setSalvandoLote(true);
     try {
-      const r = await api.post('/motos/lote', { modelo,cor,filial,santander:!!santander,cnpj_empresa:cnpj,ano_moto:ano?Number(ano):null,valor_compra:valorCompra?Number(valorCompra):null,valor_minimo_venda:valorMinimoVenda?Number(valorMinimoVenda):null,repasse:rep,itens });
+      const r = await api.post('/motos/lote', { modelo,cor,filial,fornecedor,santander:fornecedorUsaPrecoSantander(fornecedor),cnpj_empresa:cnpj,ano_moto:ano?Number(ano):null,valor_compra:valorCompra?Number(valorCompra):null,valor_minimo_venda:valorMinimoVenda?Number(valorMinimoVenda):null,repasse:rep,itens });
       setLoteResultado(r.data);
       show(`${r.data.criadas.length} moto(s) cadastrada(s)${r.data.erros.length?`, ${r.data.erros.length} com erro`:''}!`, r.data.erros.length?'err':undefined);
-      if (r.data.erros.length===0) { setModCadM(false); setLoteChassis(''); setCadMf({modelo:'',cor:'',chassi:'',ano:'',valorCompra:'',valorMinimoVenda:'',repasse:'',filial:'',cnpj:'',santander:false}); setLoteMode(false); }
+      if (r.data.erros.length===0) { setModCadM(false); setLoteChassis(''); setCadMf({modelo:'',cor:'',chassi:'',ano:'',valorCompra:'',valorMinimoVenda:'',repasse:'',filial:'',cnpj:'',fornecedor:'MOTONOW'}); setLoteMode(false); }
       loadMotos();
     } catch (e) { show(String(e), 'err'); }
     finally { setSalvandoLote(false); }
@@ -271,7 +271,7 @@ export default function Home() {
     m.status !== 'VENDIDA' &&
     (filtMCid==='TODAS'||m.filial===filtMCid) &&
     (!busca||m.modelo.toLowerCase().includes(busca.toLowerCase())||m.chassi.toLowerCase().includes(busca.toLowerCase())) &&
-    (filtSant==='TODOS'||(filtSant==='MN'?!m.santander:!!m.santander)) &&
+    (filtSant==='TODOS'||getFornecedor(m)===filtSant) &&
     (filtCor==='TODAS'||( m.cor||'').toUpperCase()===filtCor)
   );
 
@@ -286,11 +286,11 @@ export default function Home() {
   },{});
 
   const resumoEmpresa = motos.filter(m=>m.status!=='VENDIDA').reduce((a,m)=>{
-    const k = m.santander ? 'EMENEZES' : 'MOTONOW';
+    const k = getFornecedor(m);
     a[k].qtd++;
     a[k].valor += Number(m.valor_minimo_venda||0);
     return a;
-  },{ MOTONOW:{qtd:0,valor:0}, EMENEZES:{qtd:0,valor:0} });
+  },{ MOTONOW:{qtd:0,valor:0}, EMENEZES:{qtd:0,valor:0}, 'SHINERAY PRAZERES':{qtd:0,valor:0} });
 
   return (
     <div className="page">
@@ -410,6 +410,11 @@ export default function Home() {
                 <div style={{fontSize:12,color:'var(--tx3)',marginBottom:3}}>{resumoEmpresa.EMENEZES.qtd} motos</div>
                 <div style={{fontSize:14,fontWeight:700,color:'var(--grn)'}}>{formatBRL(resumoEmpresa.EMENEZES.valor)}</div>
               </div>
+              <div style={{background:'var(--s1)',border:'1px solid var(--bd)',borderRadius:'var(--r)',padding:'10px 16px',fontSize:12,minWidth:150}}>
+                <div style={{fontWeight:700,color:'var(--tx2)',marginBottom:4,fontSize:11}}>🟡 SHINERAY PRAZERES</div>
+                <div style={{fontSize:12,color:'var(--tx3)',marginBottom:3}}>{resumoEmpresa['SHINERAY PRAZERES'].qtd} motos</div>
+                <div style={{fontSize:14,fontWeight:700,color:'var(--grn)'}}>{formatBRL(resumoEmpresa['SHINERAY PRAZERES'].valor)}</div>
+              </div>
             </div>
           )}
 
@@ -424,8 +429,7 @@ export default function Home() {
             </select>
             {isDir(user) && <select className="inp" style={{width:'auto'}} value={filtSant} onChange={e=>setFiltSant(e.target.value)}>
               <option value="TODOS">Todas empresas</option>
-              <option value="MN">MotoNow</option>
-              <option value="EM">Emenezes</option>
+              {FORNECEDORES.map(f=><option key={f} value={f}>{f}</option>)}
             </select>}
             <select className="inp" style={{width:'auto'}} value={filtCor} onChange={e=>setFiltCor(e.target.value)}>
               <option value="TODAS">Todas as cores</option>
@@ -445,7 +449,7 @@ export default function Home() {
                   <td>{m.cor}</td>
                   <td className="mono">{m.chassi}</td>
                   <td><span className={`ft ft-${cidadeClass(m.filial)}`}>{m.filial}</span></td>
-                  <td><span className={`badge ${m.santander?'b-blu':'b-gray'}`}>{m.santander?'EMENEZES':'MOTONOW'}</span></td>
+                  <td><span className={`badge ${getFornecedor(m)==='MOTONOW'?'b-gray':getFornecedor(m)==='EMENEZES'?'b-blu':'b-yel'}`}>{getFornecedor(m)}</span></td>
                   <td style={{fontSize:12,color:'var(--tx2)',fontFamily:'var(--mono)'}}>{m.cnpj_empresa||<span style={{color:'var(--tx3)'}}>—</span>}</td>
                   <td><StatusBadge status={m.status} negociadoPor={m.negociacao_por} usuarios={usuarios} /></td>
                   <td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}>
@@ -722,7 +726,11 @@ export default function Home() {
             <select className="inp" value={cadMf.modelo} onChange={e=>{
               const m=e.target.value; const cfg=MODELOS_MOTOS.find(x=>x.modelo===m);
               const vmin=getValorMinimoVenda(m);
-              if(cfg){const s=cfg.sant;const vc=getValorCompra(m,s,cadMf.filial);setCadMf(p=>({...p,modelo:m,santander:s,valorCompra:vc!==''?String(vc):p.valorCompra,valorMinimoVenda:vmin?String(vmin):p.valorMinimoVenda}));}
+              if(cfg){
+                const forn=cfg.sant?'EMENEZES':'MOTONOW';
+                const vc=getValorCompra(m,fornecedorUsaPrecoSantander(forn),cadMf.filial);
+                setCadMf(p=>({...p,modelo:m,fornecedor:forn,valorCompra:vc!==''?String(vc):p.valorCompra,valorMinimoVenda:vmin?String(vmin):p.valorMinimoVenda}));
+              }
               else { setCadMf(p=>({...p,modelo:m,valorMinimoVenda:vmin?String(vmin):p.valorMinimoVenda})); }
             }}>
               <option value="">Selecione</option>
@@ -755,7 +763,7 @@ export default function Home() {
             <div className="field"><label>Filial *</label>
               <select className="inp" value={cadMf.filial} onChange={e=>{
                 const f=e.target.value;
-                const vc=getValorCompra(cadMf.modelo,cadMf.santander,f);
+                const vc=getValorCompra(cadMf.modelo,fornecedorUsaPrecoSantander(cadMf.fornecedor),f);
                 if(isRepasseObrig(f)){const r=getRepasse(cadMf.modelo);setCadMf(p=>({...p,filial:f,repasse:r?String(r):p.repasse,valorCompra:vc!==''?String(vc):p.valorCompra}));}
                 else setCadMf(p=>({...p,filial:f,valorCompra:vc!==''?String(vc):p.valorCompra}));
               }}>
@@ -765,12 +773,14 @@ export default function Home() {
             </div>
             <div className="field"><label>CNPJ *</label><input className="inp" placeholder="00.000.000/0001-00" value={cadMf.cnpj} onChange={e=>setCadMf({...cadMf,cnpj:e.target.value})} /></div>
           </div>
-          <label className="ck" style={{marginBottom:16}}>
-            <input type="checkbox" checked={cadMf.santander} onChange={e=>{
-              const s=e.target.checked; const vc=getValorCompra(cadMf.modelo,s,cadMf.filial);
-              setCadMf(p=>({...p,santander:s,valorCompra:vc!==''?String(vc):p.valorCompra}));
-            }} /> Financiada Santander (EMENEZES)
-          </label>
+          <div className="field" style={{marginBottom:16}}><label>Fornecedor</label>
+            <select className="inp" value={cadMf.fornecedor} onChange={e=>{
+              const forn=e.target.value; const vc=getValorCompra(cadMf.modelo,fornecedorUsaPrecoSantander(forn),cadMf.filial);
+              setCadMf(p=>({...p,fornecedor:forn,valorCompra:vc!==''?String(vc):p.valorCompra}));
+            }}>
+              {FORNECEDORES.map(f=><option key={f} value={f}>{f}</option>)}
+            </select>
+          </div>
           {loteResultado && (
             <div style={{marginBottom:16,padding:12,borderRadius:'var(--r)',background:'var(--s3)',border:'1px solid var(--bd)'}}>
               <div style={{fontSize:13,fontWeight:600,marginBottom:6}}>

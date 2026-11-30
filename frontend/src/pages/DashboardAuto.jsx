@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LineChart, Line, Legend } from 'recharts';
+import { FORNECEDORES, getFornecedor } from '../utils';
 
 /* ── HELPERS ── */
 function n(v) { const x = Number(v); return isFinite(x) ? x : 0; }
@@ -186,7 +187,7 @@ export default function DashboardAuto() {
     if (di && iso < di) return false;
     if (df && iso > df) return false;
     if (empresa!=='TODAS') {
-      const emp = isEmenezes(v)?'EMENEZES':'MOTONOW';
+      const emp = getFornecedor(v);
       if (emp!==empresa) return false;
     }
     return true;
@@ -224,7 +225,7 @@ export default function DashboardAuto() {
     const label = `${ini.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} - ${fim.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})}`;
     const vs = vendas.filter(v=>{
       const iso = isoOnly(v.data_venda||v.created_at);
-      return iso>=isoIni && iso<=isoFim && (empresa==='TODAS'||(isEmenezes(v)?'EMENEZES':'MOTONOW')===empresa);
+      return iso>=isoIni && iso<=isoFim && (empresa==='TODAS'||getFornecedor(v)===empresa);
     });
     arr.push({
       semana: label,
@@ -240,7 +241,7 @@ export default function DashboardAuto() {
   /* ── ESTOQUE ── */
   const estoque = useMemo(()=>{
     const map=new Map();
-    motos.filter(m=>m.status!=='VENDIDA').filter(m=>empresa==='TODAS'||(m.santander?'EMENEZES':'MOTONOW')===empresa).forEach(m=>{
+    motos.filter(m=>m.status!=='VENDIDA').filter(m=>empresa==='TODAS'||getFornecedor(m)===empresa).forEach(m=>{
       const f=(m.filial||'N/I').toUpperCase();
       const cur=map.get(f)||{loja:f,disp:0,neg:0,pend:0,total:0};
       cur.total++;
@@ -339,7 +340,8 @@ export default function DashboardAuto() {
         </div>
         <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
           <select style={{height:34,borderRadius:10,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.10)',color:'rgba(255,255,255,.90)',padding:'0 10px',fontSize:12}} value={empresa} onChange={e=>setEmpresa(e.target.value)}>
-            <option value="TODAS">Todas</option><option value="EMENEZES">Emenezes</option><option value="MOTONOW">MotoNow</option>
+            <option value="TODAS">Todas</option>
+            {FORNECEDORES.map(f=><option key={f} value={f}>{f}</option>)}
           </select>
           <input style={{height:34,borderRadius:10,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.10)',color:'rgba(255,255,255,.90)',padding:'0 10px',fontSize:12}} type="date" value={di} onChange={e=>setDi(e.target.value)} />
           <input style={{height:34,borderRadius:10,background:'rgba(255,255,255,.06)',border:'1px solid rgba(255,255,255,.10)',color:'rgba(255,255,255,.90)',padding:'0 10px',fontSize:12}} type="date" value={df} onChange={e=>setDf(e.target.value)} />

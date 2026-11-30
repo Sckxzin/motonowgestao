@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Topbar from '../components/Topbar';
 import useToast from '../hooks/useToast';
 import api from '../api';
-import { getUser, formatBRL, fmtDate, FILIAIS, BANCOS_FINANCIAMENTO, montarFormaPagamento, parseFormaPagamento, calcularValorLiquido, tierComissao, calcularComissaoComExcedente, findComissaoRow } from '../utils';
+import { getUser, formatBRL, fmtDate, FILIAIS, BANCOS_FINANCIAMENTO, FORNECEDORES, fornecedorUsaPrecoSantander, getFornecedor, montarFormaPagamento, parseFormaPagamento, calcularValorLiquido, tierComissao, calcularComissaoComExcedente, findComissaoRow } from '../utils';
 
 const CIDADES_PADRAO = ['BRENO ESCADA','ESCADA','IPOJUCA','RIBEIRAO','SAO JOSE','CATENDE','MARAGOGI','CHA GRANDE','TENDA'];
 
@@ -42,8 +42,8 @@ const TODAS_COLUNAS = [
 
 const COLS_DEFAULT = ['data','modelo','chassi','cliente','cpf','valor','compra','repasse','a_repassar','liquido','filial','empresa','descontos','valor_base','faixa','comissao','rp','acoes'];
 
-function getEmpresa(v) { return (v.santander === true || v.santander === 1) ? 'EMENEZES' : 'MOTONOW'; }
-function getCNPJ(v)    { return (v.santander === true || v.santander === 1) ? '-' : (v.cnpj_empresa || '-'); }
+function getEmpresa(v) { return getFornecedor(v); }
+function getCNPJ(v)    { return getFornecedor(v) === 'MOTONOW' ? (v.cnpj_empresa || '-') : '-'; }
 
 // Tabela de repasse fixo MotoNow por modelo
 const REPASSE_MOTONOW = {
@@ -293,15 +293,16 @@ export default function VendasMotos() {
 
   // Totais
   const totais = useMemo(() => {
-    let fatE=0, fatM=0, repE=0, repM=0, liqE=0, liqM=0, bruto=0, comissao=0, comissaoAntiga=0;
+    let fatE=0, fatM=0, fatS=0, repE=0, repM=0, repS=0, liqE=0, liqM=0, liqS=0, bruto=0, comissao=0, comissaoAntiga=0;
     filtered.forEach(v => {
-      const e = getEmpresa(v) === 'EMENEZES';
+      const emp = getEmpresa(v);
       const val = Number(v.valor||0);
       const compra = Number(v.valor_compra||0);
       const rep = getARepassar(v, comissoes);
       const liq = getLiquido(v, comissoes);
-      if (e) { fatE+=val; repE+=rep; liqE+=liq; }
-      else   { fatM+=val; repM+=rep; liqM+=liq; }
+      if (emp === 'EMENEZES')       { fatE+=val; repE+=rep; liqE+=liq; }
+      else if (emp === 'MOTONOW')   { fatM+=val; repM+=rep; liqM+=liq; }
+      else                          { fatS+=val; repS+=rep; liqS+=liq; }
       // Bruto geral: com repasse usa líquido, sem repasse usa valor - compra
       if (temRepasseObrig(v)) {
         bruto += liq;
@@ -311,7 +312,7 @@ export default function VendasMotos() {
       comissao += getComissao(v, comissoes);
       comissaoAntiga += tierComissao(findComissaoRow(comissoes, v.modelo), v.valor);
     });
-    return { fatE, fatM, repE, repM, liqE, liqM, bruto, comissao, comissaoAntiga };
+    return { fatE, fatM, fatS, repE, repM, repS, liqE, liqM, liqS, bruto, comissao, comissaoAntiga };
   }, [filtered, comissoes]);
 
   // Colunas ativas ordenadas
@@ -356,7 +357,7 @@ export default function VendasMotos() {
       }
       case 'filial':      return v.filial_venda || '-';
       case 'origem':      return v.filial_origem || '-';
-      case 'empresa':     return <span className={`badge ${getEmpresa(v)==='EMENEZES'?'b-yel':'b-blu'}`}>{getEmpresa(v)}</span>;
+      case 'empresa':     return <span className={`badge ${getEmpresa(v)==='MOTONOW'?'b-blu':getEmpresa(v)==='EMENEZES'?'b-yel':'b-gray'}`}>{getEmpresa(v)}</span>;
       case 'cnpj':        return getCNPJ(v);
       case 'brinde':      return v.brinde ? <span className="badge b-grn">SIM</span> : '-';
       case 'rp':          return v.rp ? <span className="badge b-blu">SIM</span> : '-';
@@ -397,7 +398,7 @@ export default function VendasMotos() {
           nome_cliente:v.nome_cliente||'', numero_cliente:v.numero_cliente||'',
           valor:v.valor||'', valor_compra:v.valor_compra||'', repasse:v.repasse||'',
           forma_pagamento:v.forma_pagamento||'', ...parseFormaPagamento(v.forma_pagamento), como_chegou:v.como_chegou||'',
-          gasolina:v.gasolina||0, brinde:!!v.brinde, santander:!!v.santander,
+          gasolina:v.gasolina||0, brinde:!!v.brinde, fornecedor:getFornecedor(v),
           cnpj_empresa:v.cnpj_empresa||'',
           rp:!!v.rp, rr:!!v.rr, emplacamento:v.emplacamento||0, entrega_valor:v.entrega_valor||0,
           data_venda:v.data_venda?v.data_venda.slice(0,10):''
@@ -626,8 +627,7 @@ export default function VendasMotos() {
               <label>Empresa</label>
               <select className="inp" value={empresa} onChange={e=>setEmpresa(e.target.value)}>
                 <option value="TODAS">Todas</option>
-                <option value="EMENEZES">Emenezes</option>
-                <option value="MOTONOW">MotoNow</option>
+                {FORNECEDORES.map(f=><option key={f} value={f}>{f}</option>)}
               </select>
             </div>
             <div className="field" style={{marginBottom:0}}>
@@ -686,6 +686,7 @@ export default function VendasMotos() {
         <div className="gf" style={{marginBottom:16}}>
           <div className="stat yel"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.fatE)}</div><div className="sl">Fat. Emenezes</div></div>
           <div className="stat blu"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.fatM)}</div><div className="sl">Fat. MotoNow</div></div>
+          <div className="stat gray"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.fatS)}</div><div className="sl">Fat. Shineray Prazeres</div></div>
           <div className="stat" style={{background:'rgba(249,115,22,.1)',border:'1px solid rgba(249,115,22,.25)'}}><div className="sv" style={{fontSize:15,color:'#f97316'}}>{formatBRL(totais.bruto)}</div><div className="sl" style={{color:'#f97316'}}>Bruto</div></div>
           <div className="stat" style={{background:'rgba(168,85,247,.1)',border:'1px solid rgba(168,85,247,.25)'}}><div className="sv" style={{fontSize:15,color:'#a855f7'}}>{formatBRL(totais.comissao)}</div><div className="sl" style={{color:'#a855f7'}}>Comissões</div></div>
           <div className="stat"><div className="sv" style={{fontSize:15,color:'var(--tx3)'}}>{formatBRL(totais.comissaoAntiga)}</div><div className="sl">Comissões (sistema antigo)</div></div>
@@ -696,8 +697,10 @@ export default function VendasMotos() {
           <div className="stat"><div className="sv">{filtered.length}</div><div className="sl">Motos</div></div>
           <div className="stat red"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.repE)}</div><div className="sl">A repassar Emenezes</div></div>
           <div className="stat red"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.repM)}</div><div className="sl">A repassar MotoNow</div></div>
+          <div className="stat red"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.repS)}</div><div className="sl">A repassar Shineray Prazeres</div></div>
           <div className="stat grn"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.liqE)}</div><div className="sl">Líquido Emenezes</div></div>
           <div className="stat grn"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.liqM)}</div><div className="sl">Líquido MotoNow</div></div>
+          <div className="stat grn"><div className="sv" style={{fontSize:15}}>{formatBRL(totais.liqS)}</div><div className="sl">Líquido Shineray Prazeres</div></div>
         </div>
 
         {/* TABELA */}
@@ -832,8 +835,13 @@ export default function VendasMotos() {
               <input className="inp" type="number" step="0.01" value={ef.emplacamento} onChange={e=>setEf({...ef,emplacamento:e.target.value})} />
             </div>
             <div className="field"><label>CNPJ empresa</label><input className="inp" value={ef.cnpj_empresa} onChange={e=>setEf({...ef,cnpj_empresa:e.target.value})} /></div>
+            <div className="field"><label>Fornecedor</label>
+              <select className="inp" value={ef.fornecedor} onChange={e=>setEf({...ef,fornecedor:e.target.value})}>
+                {FORNECEDORES.map(f=><option key={f} value={f}>{f}</option>)}
+              </select>
+            </div>
             <div style={{display:'flex',gap:20,marginTop:8,flexWrap:'wrap'}}>
-              {[['brinde','🎁 Brinde'],['rp','RP'],['rr','RR'],['santander','Santander']].map(([k,l])=>(
+              {[['brinde','🎁 Brinde'],['rp','RP'],['rr','RR']].map(([k,l])=>(
                 <label key={k} style={{display:'flex',gap:8,alignItems:'center',fontSize:13,cursor:'pointer'}}>
                   <input type="checkbox" checked={!!ef[k]} onChange={e=>setEf({...ef,[k]:e.target.checked})} />{l}
                 </label>
