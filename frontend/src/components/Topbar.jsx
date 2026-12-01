@@ -60,6 +60,7 @@ export default function Topbar({ cartCount = 0 }) {
         {isDir(user) && <button className={at('/pendentes')} onClick={() => nav('/pendentes')}>🕒 Aprovar</button>}
         {isDir(user) && <button className={at('/emplacamentos')} onClick={() => nav('/emplacamentos')}>🪪</button>}
         {isDir(user) && <button className={at('/financeiro')} onClick={() => nav('/financeiro')}>💰</button>}
+        {isDir(user) && <button className={at('/conciliacao')} onClick={() => nav('/conciliacao')} title="Conciliação de financiamentos">🏦</button>}
         {isDir(user) && <button className={at('/reciclagem')} onClick={() => nav('/reciclagem')}>♻️</button>}
         {isDir(user) && <button className={at('/dashboard')} onClick={() => nav('/dashboard')} title="Dashboard TV">📺</button>}
         <button className={at('/chassi')} onClick={() => nav('/chassi')}>🔍 Chassi</button>

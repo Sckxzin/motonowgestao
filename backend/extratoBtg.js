@@ -98,10 +98,11 @@ const isoDia = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String
 // Resumo por financeira: vendas financiadas x PIX/TED recebidos no BTG
 async function resumoFinanciamentos(de, ate) {
   const vendas = await db.q(
-    `SELECT id, data_venda, filial_venda, nome_cliente, modelo, valor, forma_pagamento
+    `SELECT id, to_char(data_venda AT TIME ZONE 'America/Recife', 'YYYY-MM-DD') AS data_venda,
+            filial_venda, nome_cliente, modelo, valor, forma_pagamento
        FROM vendas_motos
       WHERE forma_pagamento ILIKE 'FINANCIADO%'
-        AND data_venda >= $1::date AND data_venda < ($2::date + 1)
+        AND (data_venda AT TIME ZONE 'America/Recife')::date BETWEEN $1::date AND $2::date
       ORDER BY data_venda`, [de, ate]);
 
   const repasses = await db.q(

@@ -19,6 +19,7 @@ import Reciclagem     from './pages/Reciclagem';
 import DashboardAuto  from './pages/DashboardAuto';
 import Agenda         from './pages/Agenda';
 import BuscaChassi    from './pages/BuscaChassi';
+import Conciliacao    from './pages/Conciliacao';
 
 function Guard({ children, adminOnly = false }) {
   const u = getUser();
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/vendas-gerais" element={<Guard adminOnly><VendasGerais /></Guard>} />
         <Route path="/emplacamentos" element={<Guard adminOnly><Emplacamentos /></Guard>} />
         <Route path="/financeiro"    element={<Guard adminOnly><Financeiro /></Guard>} />
+        <Route path="/conciliacao"   element={<Guard adminOnly><Conciliacao /></Guard>} />
         <Route path="/dashboard"      element={<Guard><DashboardAuto /></Guard>} />
         <Route path="/reciclagem"    element={<Guard adminOnly><Reciclagem /></Guard>} />
         <Route path="*"              element={<Navigate to="/home" replace />} />
