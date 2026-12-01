@@ -52,7 +52,7 @@ function tokenValido(req) {
 // O Sheets guarda CPF/CNPJ como número e perde zeros à esquerda
 function normalizarDoc(v) {
   const d = String(v ?? '').replace(/\D/g, '');
-  if (!d) return null;
+  if (!d || /^0+$/.test(d)) return null; // boleto/tributo vem com documento "0"
   return d.length <= 11 ? d.padStart(11, '0') : d.padStart(14, '0');
 }
 
@@ -75,7 +75,7 @@ function mapearLinha(l) {
     mensagem: l.mensagem || null,
     contraparteDoc: normalizarDoc(l.doc),
     contraparteNome: l.nome || null,
-    contraparteBanco: l.banco ? String(l.banco).replace(/\D/g, '').padStart(3, '0') || null : null,
+    contraparteBanco: /[1-9]/.test(String(l.banco ?? '')) ? String(l.banco).replace(/\D/g, '').padStart(3, '0') : null,
   };
 }
 
