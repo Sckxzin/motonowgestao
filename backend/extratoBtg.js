@@ -83,6 +83,93 @@ function mapearLinha(l) {
   };
 }
 
+
+// "FINANCIADO - MOTRIX - COM ENTRADA DE R$ 2.000,00" -> { banco, entrada }
+function parseFinanciamento(raw) {
+  const m = String(raw || '').trim().match(/^FINANCIADO - (.+) - (COM|SEM) ENTRADA(?: DE R\$\s?([\d.,]+))?$/i);
+  if (!m) return null;
+  const entrada = m[3] ? Number(m[3].replace(/\./g, '').replace(',', '.')) || 0 : 0;
+  return { banco: m[1].trim().toUpperCase(), entrada };
+}
+
+const round2 = (n) => Math.round(n * 100) / 100;
+const isoDia = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+
+// Resumo por financeira: vendas financiadas x PIX/TED recebidos no BTG
+async function resumoFinanciamentos(de, ate) {
+  const vendas = await db.q(
+    `SELECT id, data_venda, filial_venda, nome_cliente, modelo, valor, forma_pagamento
+       FROM vendas_motos
+      WHERE forma_pagamento ILIKE 'FINANCIADO%'
+        AND data_venda >= $1::date AND data_venda < ($2::date + 1)
+      ORDER BY data_venda`, [de, ate]);
+
+  const repasses = await db.q(
+    `SELECT e.id, to_char(e.data,'YYYY-MM-DD') AS data, e.valor, e.contraparte_nome, bf.banco
+       FROM extrato_lancamentos e
+       JOIN contas_bancarias c ON c.id = e.conta_id AND c.banco = 'BTG'
+       JOIN bancos_financiadores bf ON bf.cnpj = e.contraparte_doc
+      WHERE e.valor > 0 AND e.data BETWEEN $1::date AND $2::date
+      ORDER BY e.data`, [de, ate]);
+
+  // Créditos de empresas (CNPJ) ainda não cadastradas — podem ser repasse de outra financeira
+  const naoIdentificados = await db.q(
+    `SELECT e.id, to_char(e.data,'YYYY-MM-DD') AS data, e.valor, e.contraparte_doc, e.contraparte_nome, e.descricao
+       FROM extrato_lancamentos e
+       JOIN contas_bancarias c ON c.id = e.conta_id AND c.banco = 'BTG'
+       LEFT JOIN bancos_financiadores bf ON bf.cnpj = e.contraparte_doc
+      WHERE e.valor > 0 AND bf.cnpj IS NULL AND length(e.contraparte_doc) = 14
+        AND e.contraparte_doc <> '61065883000102'          -- a própria Motonow
+        AND e.data BETWEEN $1::date AND $2::date
+      ORDER BY e.valor DESC`, [de, ate]);
+
+  const porBanco = {};
+  const linha = (b) => (porBanco[b] ||= {
+    banco: b, vendas_qtd: 0, valor_vendas: 0, entradas: 0, esperado: 0,
+    repasses_qtd: 0, recebido: 0, vendas: [], repasses: [],
+  });
+
+  const vendasSemPadrao = [];
+  for (const v of vendas) {
+    const f = parseFinanciamento(v.forma_pagamento);
+    if (!f) { vendasSemPadrao.push({ id: v.id, forma_pagamento: v.forma_pagamento }); continue; }
+    const valor = Number(v.valor || 0);
+    const esperado = round2(valor - f.entrada);
+    const b = linha(f.banco);
+    b.vendas_qtd++; b.valor_vendas += valor; b.entradas += f.entrada; b.esperado += esperado;
+    b.vendas.push({ id: v.id, data: isoDia(v.data_venda), filial: v.filial_venda,
+      cliente: v.nome_cliente, modelo: v.modelo, valor, entrada: f.entrada, esperado });
+  }
+  for (const r of repasses) {
+    const b = linha(r.banco);
+    b.repasses_qtd++; b.recebido += Number(r.valor);
+    b.repasses.push({ id: r.id, data: r.data, valor: Number(r.valor), pagador: r.contraparte_nome });
+  }
+
+  const bancos = Object.values(porBanco).map((b) => {
+    const diferenca = round2(b.recebido - b.esperado);
+    const tolerancia = Math.max(50, b.esperado * 0.01);
+    const status = Math.abs(diferenca) <= tolerancia ? 'BATE'
+      : diferenca < 0 ? 'FALTA RECEBER' : 'RECEBIDO A MAIS';
+    return { ...b, valor_vendas: round2(b.valor_vendas), entradas: round2(b.entradas),
+      esperado: round2(b.esperado), recebido: round2(b.recebido), diferenca, status };
+  }).sort((a, b) => b.esperado - a.esperado);
+
+  const tot = bancos.reduce((t, b) => ({
+    vendas_qtd: t.vendas_qtd + b.vendas_qtd, esperado: t.esperado + b.esperado,
+    repasses_qtd: t.repasses_qtd + b.repasses_qtd, recebido: t.recebido + b.recebido,
+  }), { vendas_qtd: 0, esperado: 0, repasses_qtd: 0, recebido: 0 });
+
+  return {
+    periodo: { de, ate },
+    totais: { ...tot, esperado: round2(tot.esperado), recebido: round2(tot.recebido),
+      diferenca: round2(tot.recebido - tot.esperado) },
+    bancos,
+    nao_identificados: naoIdentificados.map((n) => ({ ...n, valor: Number(n.valor) })),
+    vendas_sem_padrao: vendasSemPadrao,
+  };
+}
+
 function registrarRotasExtrato(app, { auth, adminOnly }) {
   initExtrato()
     .then(() => console.log('✅ Extrato BTG pronto'))
@@ -148,6 +235,16 @@ function registrarRotasExtrato(app, { auth, adminOnly }) {
       res.json(linhas);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+
+  // Fechamento dos financiamentos: /fechamento/financiamentos?de=2026-12-01&ate=2026-12-31
+  app.get('/fechamento/financiamentos', auth, adminOnly, async (req, res) => {
+    try {
+      const hoje = new Date().toISOString().slice(0, 10);
+      const de = req.query.de || hoje.slice(0, 8) + '01';
+      const ate = req.query.ate || hoje;
+      res.json(await resumoFinanciamentos(de, ate));
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
 }
 
-module.exports = { registrarRotasExtrato, mapearLinha };
+module.exports = { registrarRotasExtrato, mapearLinha, parseFinanciamento, resumoFinanciamentos };
