@@ -40,6 +40,10 @@ async function initExtrato() {
   // CNPJ do pagador -> banco financiador (preencher com os CNPJs reais dos repasses)
   await db.run(`CREATE TABLE IF NOT EXISTS bancos_financiadores (
     cnpj TEXT PRIMARY KEY, banco TEXT NOT NULL)`);
+  // CNPJs já identificados (o repasse vem de quem paga, não do nome da financeira)
+  await db.run(`INSERT INTO bancos_financiadores(cnpj, banco) VALUES
+    ('32402502000135', 'MOTRIX')   -- QI Sociedade de Crédito Direto S.A.
+    ON CONFLICT (cnpj) DO NOTHING`);
 }
 
 function tokenValido(req) {
