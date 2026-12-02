@@ -42,7 +42,8 @@ async function initExtrato() {
     cnpj TEXT PRIMARY KEY, banco TEXT NOT NULL)`);
   // CNPJs já identificados (o repasse vem de quem paga, não do nome da financeira)
   await db.run(`INSERT INTO bancos_financiadores(cnpj, banco) VALUES
-    ('32402502000135', 'MOTRIX')   -- QI Sociedade de Crédito Direto S.A.
+    ('32402502000135', 'MOTRIX'),     -- QI Sociedade de Crédito Direto S.A.
+    ('59285411000113', 'BANCO PAN')   -- Banco Pan S.A.
     ON CONFLICT (cnpj) DO NOTHING`);
 }
 
