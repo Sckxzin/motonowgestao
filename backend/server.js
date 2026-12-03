@@ -1492,6 +1492,9 @@ app.get('/externo/consulta', externalApiAuth, async (req, res) => {
   } catch(e) { res.status(500).json({ error:e.message }); }
 });
 
+// EXTRATO BTG (planilha do BTG -> sistema)
+require('./extratoBtg').registrarRotasExtrato(app, { auth, adminOnly });
+
 migracoesProntas.then(() => {
   app.listen(PORT, '0.0.0.0', () => console.log(`\n🚀 MotoNow API — porta ${PORT}`));
 });
