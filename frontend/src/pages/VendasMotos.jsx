@@ -22,6 +22,7 @@ const TODAS_COLUNAS = [
   { key:'liquido',       label:'Líquido',       fixed:false, w:90  },
   { key:'pagamento',     label:'Pagamento',     fixed:false, w:160 },
   { key:'gasolina',      label:'Gasolina',      fixed:false, w:80  },
+  { key:'outros_gastos', label:'Outros gastos', fixed:false, w:90  },
   { key:'entrega',       label:'Entrega',       fixed:false, w:80  },
   { key:'filial',        label:'Filial venda',  fixed:false, w:100 },
   { key:'origem',        label:'Filial origem', fixed:false, w:110 },
@@ -101,10 +102,10 @@ function temRepasseObrig(v) {
 function brNum(n) { return Number(n||0).toFixed(2).replace('.', ','); }
 
 function getDescontos(v) {
-  return Number(v.valor||0) - calcularValorLiquido({ valor:v.valor, brinde:v.brinde, gasolina:v.gasolina, entrega_valor:v.entrega_valor, emplacamento:v.emplacamento });
+  return Number(v.valor||0) - calcularValorLiquido({ valor:v.valor, brinde:v.brinde, gasolina:v.gasolina, entrega_valor:v.entrega_valor, emplacamento:v.emplacamento, outros_gastos:v.outros_gastos });
 }
 function getValorBase(v) {
-  return calcularValorLiquido({ valor:v.valor, brinde:v.brinde, gasolina:v.gasolina, entrega_valor:v.entrega_valor, emplacamento:v.emplacamento });
+  return calcularValorLiquido({ valor:v.valor, brinde:v.brinde, gasolina:v.gasolina, entrega_valor:v.entrega_valor, emplacamento:v.emplacamento, outros_gastos:v.outros_gastos });
 }
 function getFaixa(v, comissoes) {
   return tierComissao(findComissaoRow(comissoes, v.modelo), getValorBase(v));
@@ -176,8 +177,8 @@ export default function VendasMotos() {
   useEffect(() => { api.get('/comissoes').then(r=>setComissoes(r.data)).catch(()=>{}); }, []);
   const valorLiquidoCalculado = useMemo(() => {
     if (!edit) return 0;
-    return calcularValorLiquido({ valor:ef.valor, brinde:ef.brinde, gasolina:ef.gasolina, entrega_valor:ef.entrega_valor, emplacamento:ef.emplacamento });
-  }, [edit, ef.valor, ef.brinde, ef.gasolina, ef.entrega_valor, ef.emplacamento]);
+    return calcularValorLiquido({ valor:ef.valor, brinde:ef.brinde, gasolina:ef.gasolina, entrega_valor:ef.entrega_valor, emplacamento:ef.emplacamento, outros_gastos:ef.outros_gastos });
+  }, [edit, ef.valor, ef.brinde, ef.gasolina, ef.entrega_valor, ef.emplacamento, ef.outros_gastos]);
   const comissaoCalculada = useMemo(() => {
     if (!edit) return 0;
     return calcularComissaoComExcedente(findComissaoRow(comissoes, ef.modelo), valorLiquidoCalculado);
@@ -347,6 +348,7 @@ export default function VendasMotos() {
       case 'liquido':     return <b style={{color: getLiquido(v, comissoes) >= 0 ? 'var(--grn)' : 'var(--red)'}}>{formatBRL(getLiquido(v, comissoes))}</b>;
       case 'pagamento': return <span style={{fontSize:11,wordBreak:'break-word'}}>{v.forma_pagamento||'—'}</span>;
       case 'gasolina':    return v.gasolina ? formatBRL(v.gasolina) : '-';
+      case 'outros_gastos': return v.outros_gastos ? formatBRL(v.outros_gastos) : '-';
       case 'entrega':     return v.entrega_valor ? formatBRL(v.entrega_valor) : '-';
       case 'descontos':   return getDescontos(v) > 0 ? <span style={{color:'var(--red)'}}>− {formatBRL(getDescontos(v))}</span> : '-';
       case 'valor_base':  return formatBRL(getValorBase(v));
@@ -398,7 +400,7 @@ export default function VendasMotos() {
           nome_cliente:v.nome_cliente||'', numero_cliente:v.numero_cliente||'',
           valor:v.valor||'', valor_compra:v.valor_compra||'', repasse:v.repasse||'',
           forma_pagamento:v.forma_pagamento||'', ...parseFormaPagamento(v.forma_pagamento), como_chegou:v.como_chegou||'',
-          gasolina:v.gasolina||0, brinde:!!v.brinde, fornecedor:getFornecedor(v),
+          gasolina:v.gasolina||0, outros_gastos:v.outros_gastos||0, brinde:!!v.brinde, fornecedor:getFornecedor(v),
           cnpj_empresa:v.cnpj_empresa||'',
           rp:!!v.rp, rr:!!v.rr, emplacamento:v.emplacamento||0, entrega_valor:v.entrega_valor||0,
           data_venda:v.data_venda?v.data_venda.slice(0,10):'',
@@ -436,6 +438,7 @@ export default function VendasMotos() {
         case 'liquido':    return brNum(getLiquido(v, comissoes));
         case 'pagamento':  return v.forma_pagamento || '';
         case 'gasolina':   return brNum(v.gasolina);
+        case 'outros_gastos': return brNum(v.outros_gastos);
         case 'entrega':    return brNum(v.entrega_valor);
         case 'descontos':  return brNum(getDescontos(v));
         case 'valor_base': return brNum(getValorBase(v));
@@ -843,6 +846,7 @@ export default function VendasMotos() {
             </div>}
             <div className="g2">
               <div className="field"><label>⛽ Gasolina (R$)</label><input className="inp" type="number" value={ef.gasolina} onChange={e=>setEf({...ef,gasolina:e.target.value})} /></div>
+              <div className="field"><label>🧾 Outros gastos (R$)</label><input className="inp" type="number" value={ef.outros_gastos} onChange={e=>setEf({...ef,outros_gastos:e.target.value})} /></div>
               <div className="field"><label>🛵 Entrega (R$)</label><input className="inp" type="number" step="0.01" value={ef.entrega_valor} onChange={e=>setEf({...ef,entrega_valor:e.target.value})} /></div>
             </div>
             <div className="field"><label>📋 Emplacamento (R$)</label>

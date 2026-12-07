@@ -188,7 +188,7 @@ export default function Home() {
           reader.readAsDataURL(termoGarantia);
         });
       }
-      await api.post('/motos/vender', { moto_id:motoVenda.id, nome_cliente:vf.clienteNome, cpf:vf.cpf||null, numero_cliente:vf.numero, valor:Number(vf.valor), forma_pagamento:montarFormaPagamento(vf), brinde:!!vf.brinde, gasolina:vf.gasolina?Number(vf.gasolina):null, como_chegou:vf.chegou||null, filial_venda:vf.filialVenda, local_retirada:vf.localRet||null, filial_retirada:vf.localRet==='LOJA'?vf.lojaRet:null, emplacamento:!!vf.emplacamento, entrega_km:vf.localRet==='ENTREGA'&&vf.km?Number(vf.km):null, end_cep:vf.endCep||null, end_rua:vf.endRua||null, end_numero:vf.endNumero||null, end_complemento:vf.endComplemento||null, end_bairro:vf.endBairro||null, end_cidade:vf.endCidade||null, end_uf:vf.endUf||null, termo_garantia_base64:termoBase64, termo_garantia_mime:termoGarantia?.type||null, termo_garantia_nome:termoGarantia?.name||null });
+      await api.post('/motos/vender', { moto_id:motoVenda.id, nome_cliente:vf.clienteNome, cpf:vf.cpf||null, numero_cliente:vf.numero, valor:Number(vf.valor), forma_pagamento:montarFormaPagamento(vf), brinde:!!vf.brinde, gasolina:vf.gasolina?Number(vf.gasolina):null, outros_gastos:vf.outrosGastos?Number(vf.outrosGastos):null, como_chegou:vf.chegou||null, filial_venda:vf.filialVenda, local_retirada:vf.localRet||null, filial_retirada:vf.localRet==='LOJA'?vf.lojaRet:null, emplacamento:!!vf.emplacamento, entrega_km:vf.localRet==='ENTREGA'&&vf.km?Number(vf.km):null, end_cep:vf.endCep||null, end_rua:vf.endRua||null, end_numero:vf.endNumero||null, end_complemento:vf.endComplemento||null, end_bairro:vf.endBairro||null, end_cidade:vf.endCidade||null, end_uf:vf.endUf||null, termo_garantia_base64:termoBase64, termo_garantia_mime:termoGarantia?.type||null, termo_garantia_nome:termoGarantia?.name||null });
       setMotoVenda(null); setTermoGarantia(null); show('Solicitação enviada para aprovação!'); loadMotos();
     } catch (e) { show(String(e), 'err'); }
   }
@@ -454,7 +454,7 @@ export default function Home() {
                   <td><StatusBadge status={m.status} negociadoPor={m.negociacao_por} usuarios={usuarios} /></td>
                   <td><div style={{display:'flex',gap:5,flexWrap:'wrap'}}>
                     {m.status==='DISPONIVEL' && <>
-                      <button className="ab red" onClick={()=>{setMotoVenda(m);setTermoGarantia(null);setVf({clienteNome:'',cpf:'',valor:'',numero:'',gasolina:'',pagTipo:'',pagBanco:'',pagEntrada:'',pagEntradaValor:'',chegou:'',filialVenda:'',localRet:'',lojaRet:'',km:'',brinde:false,emplacamento:false});setClienteBuscado(null);}}>Vender</button>
+                      <button className="ab red" onClick={()=>{setMotoVenda(m);setTermoGarantia(null);setVf({clienteNome:'',cpf:'',valor:'',numero:'',gasolina:'',outrosGastos:'',pagTipo:'',pagBanco:'',pagEntrada:'',pagEntradaValor:'',chegou:'',filialVenda:'',localRet:'',lojaRet:'',km:'',brinde:false,emplacamento:false});setClienteBuscado(null);}}>Vender</button>
                       <button className="ab" onClick={()=>alterarStatus(m.id,'NEGOCIACAO')}>🤝</button>
                     </>}
                     {m.status==='NEGOCIACAO' && (isDir(user)||m.negociacao_por===user.id) && <button className="ab" onClick={()=>alterarStatus(m.id,'DISPONIVEL')}>↩</button>}
@@ -509,6 +509,7 @@ export default function Home() {
             <div className="field"><label>CPF *</label><input className="inp" placeholder="000.000.000-00" value={vf.cpf||''} onChange={e=>setVf({...vf,cpf:e.target.value})} /></div>
             <div className="field"><label>Valor *</label><input className="inp" type="number" value={vf.valor||''} onChange={e=>setVf({...vf,valor:e.target.value})} /></div>
             <div className="field"><label>Gasolina</label><input className="inp" type="number" value={vf.gasolina||''} onChange={e=>setVf({...vf,gasolina:e.target.value})} /></div>
+            <div className="field"><label>Outros gastos</label><input className="inp" type="number" placeholder="Se deu mais alguma coisa" value={vf.outrosGastos||''} onChange={e=>setVf({...vf,outrosGastos:e.target.value})} /></div>
           </div>
           <div className="ibox" style={{marginBottom:12}}>
             <p style={{marginBottom:8,fontWeight:600,fontSize:13}}>📍 Endereço do cliente</p>
@@ -611,7 +612,7 @@ export default function Home() {
             <label className="ck"><input type="checkbox" checked={!!vf.emplacamento} onChange={e=>setVf({...vf,emplacamento:e.target.checked})} /> Inclui emplacamento</label>
           </div>
           {vf.valor && (() => {
-            const baseEstimada = calcularValorLiquido({ valor:vf.valor, brinde:vf.brinde, gasolina:vf.gasolina, entrega_valor:0, emplacamento:0 });
+            const baseEstimada = calcularValorLiquido({ valor:vf.valor, brinde:vf.brinde, gasolina:vf.gasolina, outros_gastos:vf.outrosGastos, entrega_valor:0, emplacamento:0 });
             const comRow = findComissaoRow(comissoes, motoVenda?.modelo);
             const comissaoEstimada = calcularComissaoComExcedente(comRow, baseEstimada);
             return (

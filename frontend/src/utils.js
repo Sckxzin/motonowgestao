@@ -153,12 +153,13 @@ export function isRepasseObrig(f) {
 export function getRepasse(m) { return REPASSE[normKey(m)]; }
 
 export const CUSTO_CAPACETE = 145;
-export function calcularValorLiquido({ valor, brinde, gasolina, entrega_valor, emplacamento }) {
+export function calcularValorLiquido({ valor, brinde, gasolina, entrega_valor, emplacamento, outros_gastos }) {
   return Number(valor||0)
     - (brinde ? CUSTO_CAPACETE : 0)
     - Number(gasolina||0)
     - Number(entrega_valor||0)
-    - Number(emplacamento||0);
+    - Number(emplacamento||0)
+    - Number(outros_gastos||0);
 }
 export function tierComissao(comissaoRow, valorLiquido) {
   if (!comissaoRow) return 30;
