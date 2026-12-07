@@ -459,7 +459,7 @@ app.post('/motos/transferir', auth, adminOnly, async (req, res) => {
   finally { client.release(); }
 });
 app.post('/motos/vender', auth, async (req, res) => {
-  const { moto_id, nome_cliente, cpf, numero_cliente, valor, forma_pagamento, brinde, gasolina, como_chegou, filial_venda, local_retirada, filial_retirada, data_venda, cliente_id, emplacamento, entrega_km, end_cep, end_rua, end_numero, end_complemento, end_bairro, end_cidade, end_uf, termo_garantia_base64, termo_garantia_mime, termo_garantia_nome } = req.body;
+  const { moto_id, nome_cliente, cpf, numero_cliente, valor, forma_pagamento, brinde, gasolina, outros_gastos, como_chegou, filial_venda, local_retirada, filial_retirada, data_venda, cliente_id, emplacamento, entrega_km, end_cep, end_rua, end_numero, end_complemento, end_bairro, end_cidade, end_uf, termo_garantia_base64, termo_garantia_mime, termo_garantia_nome } = req.body;
   if (termo_garantia_base64 && (termo_garantia_base64.length > 7 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(termo_garantia_mime))) return res.status(400).json({ error:'O termo deve ser JPG, PNG ou WEBP de até 5 MB.' });
   if (!moto_id||!filial_venda||!nome_cliente||!valor) return res.status(400).json({ error:'Dados incompletos' });
   // CPF obrigatório — é a chave usada pra achar/criar o cliente no GestãoClick
@@ -477,7 +477,7 @@ app.post('/motos/vender', auth, async (req, res) => {
     let comissao = 30;
     try {
       const comRows = await client.query('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [moto.modelo]);
-      const valorLiquido = calcularValorLiquido({ valor, brinde, gasolina, entrega_valor:0, emplacamento:0 });
+      const valorLiquido = calcularValorLiquido({ valor, brinde, gasolina, outros_gastos, entrega_valor:0, emplacamento:0 });
       comissao = calcularComissaoComExcedente(comRows.rows[0], valorLiquido);
     } catch(e) { comissao = calcularComissao(moto.modelo, valor); }
     let cliId = cliente_id||null;
@@ -498,8 +498,8 @@ app.post('/motos/vender', auth, async (req, res) => {
       if (!jaTem.rows[0]) await client.query('INSERT INTO cliente_motos(cliente_id,chassi,modelo,cor,ano) VALUES($1,$2,$3,$4,$5)',
         [cliId, moto.chassi, moto.modelo, moto.cor, moto.ano_moto]);
     }
-    const p = await client.query(`INSERT INTO vendas_motos_pendentes(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,como_chegou,local_retirada,filial_retirada,santander,fornecedor,cnpj_empresa,valor_compra,repasse,comissao_valor,cliente_id,data_venda,emplacamento,entrega_km,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36) RETURNING id`,
-      [moto.id,moto.modelo,moto.cor,moto.chassi,moto.filial,filial_venda,nome_cliente,cpf||null,numero_cliente||null,Number(valor),forma_pagamento||null,brinde?1:0,gasolina?Number(gasolina):null,como_chegou||null,local_retirada||null,filial_retirada||null,moto.santander,moto.fornecedor,moto.cnpj_empresa,moto.valor_compra,rep,comissao,cliId,data_venda||null,emplacamento?1:0,entrega_km?Number(entrega_km):null,end_cep||null,end_rua||null,end_numero||null,end_complemento||null,end_bairro||null,end_cidade||null,end_uf||null,termo_garantia_base64?Buffer.from(termo_garantia_base64,'base64'):null,termo_garantia_base64?termo_garantia_mime:null,termo_garantia_base64?String(termo_garantia_nome||'termo-garantia').slice(0,180):null]);
+    const p = await client.query(`INSERT INTO vendas_motos_pendentes(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,outros_gastos,como_chegou,local_retirada,filial_retirada,santander,fornecedor,cnpj_empresa,valor_compra,repasse,comissao_valor,cliente_id,data_venda,emplacamento,entrega_km,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37) RETURNING id`,
+      [moto.id,moto.modelo,moto.cor,moto.chassi,moto.filial,filial_venda,nome_cliente,cpf||null,numero_cliente||null,Number(valor),forma_pagamento||null,brinde?1:0,gasolina?Number(gasolina):null,outros_gastos?Number(outros_gastos):null,como_chegou||null,local_retirada||null,filial_retirada||null,moto.santander,moto.fornecedor,moto.cnpj_empresa,moto.valor_compra,rep,comissao,cliId,data_venda||null,emplacamento?1:0,entrega_km?Number(entrega_km):null,end_cep||null,end_rua||null,end_numero||null,end_complemento||null,end_bairro||null,end_cidade||null,end_uf||null,termo_garantia_base64?Buffer.from(termo_garantia_base64,'base64'):null,termo_garantia_base64?termo_garantia_mime:null,termo_garantia_base64?String(termo_garantia_nome||'termo-garantia').slice(0,180):null]);
     await client.query("UPDATE motos SET status='PENDENTE_APROVACAO' WHERE id=$1", [moto.id]);
     await client.query('COMMIT');
     res.json({ id:p.rows[0].id });
@@ -537,10 +537,10 @@ app.post('/pendentes/:id/aprovar', auth, adminOnly, async (req, res) => {
     const entregaValor = entrega_valor!=null ? Number(entrega_valor) : Number(p.entrega_valor||0);
     const emplacamentoValor = emplacamento!=null ? Number(emplacamento) : Number(p.emplacamento||0);
     const comRows = await client.query('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [p.modelo]);
-    const valorLiquido = calcularValorLiquido({ valor:p.valor, brinde:p.brinde, gasolina:p.gasolina, entrega_valor:entregaValor, emplacamento:emplacamentoValor });
+    const valorLiquido = calcularValorLiquido({ valor:p.valor, brinde:p.brinde, gasolina:p.gasolina, outros_gastos:p.outros_gastos, entrega_valor:entregaValor, emplacamento:emplacamentoValor });
     const comissaoFinal = calcularComissaoComExcedente(comRows.rows[0], valorLiquido);
-    const novaVenda = (await client.query(`INSERT INTO vendas_motos(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,como_chegou,local_retirada,filial_retirada,santander,fornecedor,cnpj_empresa,valor_compra,repasse,comissao_valor,data_venda,emplacamento,entrega_km,entrega_valor,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,gc_venda_id,gc_venda_codigo,gc_cliente_id,gc_enviado_em,gc_manual,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41) RETURNING *`,
-      [p.moto_id,p.modelo,p.cor,p.chassi,p.filial_origem,p.filial_venda,p.nome_cliente,p.cpf,p.numero_cliente,p.valor,p.forma_pagamento,p.brinde,p.gasolina,p.como_chegou,p.local_retirada,p.filial_retirada,p.santander,p.fornecedor,p.cnpj_empresa,p.valor_compra,rep,comissaoFinal,
+    const novaVenda = (await client.query(`INSERT INTO vendas_motos(moto_id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,numero_cliente,valor,forma_pagamento,brinde,gasolina,outros_gastos,como_chegou,local_retirada,filial_retirada,santander,fornecedor,cnpj_empresa,valor_compra,repasse,comissao_valor,data_venda,emplacamento,entrega_km,entrega_valor,end_cep,end_rua,end_numero,end_complemento,end_bairro,end_cidade,end_uf,gc_venda_id,gc_venda_codigo,gc_cliente_id,gc_enviado_em,gc_manual,termo_garantia,termo_garantia_mime,termo_garantia_nome) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42) RETURNING *`,
+      [p.moto_id,p.modelo,p.cor,p.chassi,p.filial_origem,p.filial_venda,p.nome_cliente,p.cpf,p.numero_cliente,p.valor,p.forma_pagamento,p.brinde,p.gasolina,p.outros_gastos,p.como_chegou,p.local_retirada,p.filial_retirada,p.santander,p.fornecedor,p.cnpj_empresa,p.valor_compra,rep,comissaoFinal,
        p.data_venda||new Date().toISOString().slice(0,10), // ← USA DATA DA VENDA, não NOW()
        emplacamentoValor,p.entrega_km,entregaValor,
        p.end_cep,p.end_rua,p.end_numero,p.end_complemento,p.end_bairro,p.end_cidade,p.end_uf,
@@ -716,12 +716,12 @@ app.get('/vendas-motos/:id/termo-garantia', auth, adminOnly, async (req, res) =>
 });
 app.put('/vendas-motos/:id', auth, adminOnly, async (req, res) => {
   try {
-    const { modelo,cor,chassi,filial_venda,filial_origem,nome_cliente,numero_cliente,valor,valor_compra,repasse,forma_pagamento,como_chegou,brinde,gasolina,santander,fornecedor,cnpj_empresa,rp,rr,emplacamento,entrega_valor,data_venda,comissao_manual } = req.body;
+    const { modelo,cor,chassi,filial_venda,filial_origem,nome_cliente,numero_cliente,valor,valor_compra,repasse,forma_pagamento,como_chegou,brinde,gasolina,outros_gastos,santander,fornecedor,cnpj_empresa,rp,rr,emplacamento,entrega_valor,data_venda,comissao_manual } = req.body;
     if (fornecedor && !FORNECEDORES_MOTO.includes(fornecedor)) return res.status(400).json({ error:'Fornecedor inválido' });
     const santanderEfetivo = fornecedor ? santanderDoFornecedor(fornecedor) : santander;
     const r = await db.one(
-      `UPDATE vendas_motos SET modelo=COALESCE($1,modelo),cor=COALESCE($2,cor),chassi=COALESCE($3,chassi),filial_venda=COALESCE($4,filial_venda),filial_origem=COALESCE($5,filial_origem),nome_cliente=COALESCE($6,nome_cliente),numero_cliente=COALESCE($7,numero_cliente),valor=COALESCE($8,valor),valor_compra=COALESCE($9,valor_compra),repasse=COALESCE($10,repasse),forma_pagamento=COALESCE($11,forma_pagamento),como_chegou=COALESCE($12,como_chegou),brinde=COALESCE($13,brinde),gasolina=COALESCE($14,gasolina),santander=COALESCE($15,santander),cnpj_empresa=COALESCE($16,cnpj_empresa),rp=COALESCE($17,rp),rr=COALESCE($18,rr),emplacamento=COALESCE($19,emplacamento),entrega_valor=COALESCE($20,entrega_valor),data_venda=COALESCE($21,data_venda),fornecedor=COALESCE($23,fornecedor) WHERE id=$22 RETURNING *`,
-      [modelo||null,cor||null,chassi||null,filial_venda||null,filial_origem||null,nome_cliente||null,numero_cliente||null,valor!=null?Number(valor):null,valor_compra!=null?Number(valor_compra):null,repasse!=null?Number(repasse):null,forma_pagamento||null,como_chegou||null,brinde!=null?brinde?1:0:null,gasolina!=null?Number(gasolina):null,santanderEfetivo!=null?santanderEfetivo?1:0:null,cnpj_empresa||null,rp!=null?rp?1:0:null,rr!=null?rr?1:0:null,emplacamento!=null?Number(emplacamento):null,entrega_valor!=null?Number(entrega_valor):null,data_venda||null,req.params.id,fornecedor||null]
+      `UPDATE vendas_motos SET modelo=COALESCE($1,modelo),cor=COALESCE($2,cor),chassi=COALESCE($3,chassi),filial_venda=COALESCE($4,filial_venda),filial_origem=COALESCE($5,filial_origem),nome_cliente=COALESCE($6,nome_cliente),numero_cliente=COALESCE($7,numero_cliente),valor=COALESCE($8,valor),valor_compra=COALESCE($9,valor_compra),repasse=COALESCE($10,repasse),forma_pagamento=COALESCE($11,forma_pagamento),como_chegou=COALESCE($12,como_chegou),brinde=COALESCE($13,brinde),gasolina=COALESCE($14,gasolina),santander=COALESCE($15,santander),cnpj_empresa=COALESCE($16,cnpj_empresa),rp=COALESCE($17,rp),rr=COALESCE($18,rr),emplacamento=COALESCE($19,emplacamento),entrega_valor=COALESCE($20,entrega_valor),data_venda=COALESCE($21,data_venda),fornecedor=COALESCE($23,fornecedor),outros_gastos=COALESCE($24,outros_gastos) WHERE id=$22 RETURNING *`,
+      [modelo||null,cor||null,chassi||null,filial_venda||null,filial_origem||null,nome_cliente||null,numero_cliente||null,valor!=null?Number(valor):null,valor_compra!=null?Number(valor_compra):null,repasse!=null?Number(repasse):null,forma_pagamento||null,como_chegou||null,brinde!=null?brinde?1:0:null,gasolina!=null?Number(gasolina):null,santanderEfetivo!=null?santanderEfetivo?1:0:null,cnpj_empresa||null,rp!=null?rp?1:0:null,rr!=null?rr?1:0:null,emplacamento!=null?Number(emplacamento):null,entrega_valor!=null?Number(entrega_valor):null,data_venda||null,req.params.id,fornecedor||null,outros_gastos!=null?Number(outros_gastos):null]
     );
     // Comissão normalmente é sempre recalculada sobre o valor líquido — mas o
     // diretor pode sobrescrever à mão (inclusive zerar) mandando comissao_manual;
@@ -731,7 +731,7 @@ app.put('/vendas-motos/:id', auth, adminOnly, async (req, res) => {
       comissaoFinal = Number(comissao_manual);
     } else {
       const comRows = await db.q('SELECT * FROM comissoes WHERE modelo ILIKE $1 LIMIT 1', [r.modelo]);
-      const valorLiquido = calcularValorLiquido({ valor:r.valor, brinde:r.brinde, gasolina:r.gasolina, entrega_valor:r.entrega_valor, emplacamento:r.emplacamento });
+      const valorLiquido = calcularValorLiquido({ valor:r.valor, brinde:r.brinde, gasolina:r.gasolina, outros_gastos:r.outros_gastos, entrega_valor:r.entrega_valor, emplacamento:r.emplacamento });
       comissaoFinal = calcularComissaoComExcedente(comRows[0], valorLiquido);
     }
     const r2 = await db.one('UPDATE vendas_motos SET comissao_valor=$1 WHERE id=$2 RETURNING *', [comissaoFinal, r.id]);
@@ -1099,6 +1099,11 @@ const migracoesProntas = (async () => { try {
   await db.run(`ALTER TABLE vendas_motos ADD COLUMN IF NOT EXISTS emplacamento REAL DEFAULT 0`);
   await db.run(`ALTER TABLE vendas_motos_pendentes ALTER COLUMN emplacamento TYPE REAL USING emplacamento::real`);
   await db.run(`ALTER TABLE vendas_motos ALTER COLUMN emplacamento TYPE REAL USING emplacamento::real`);
+  // Outros gastos — campo livre pro vendedor lançar algo que não é gasolina,
+  // entrega nem emplacamento, mas também desconta do valor líquido (afeta a
+  // comissão) igual os outros descontos.
+  await db.run(`ALTER TABLE vendas_motos_pendentes ADD COLUMN IF NOT EXISTS outros_gastos REAL DEFAULT 0`);
+  await db.run(`ALTER TABLE vendas_motos ADD COLUMN IF NOT EXISTS outros_gastos REAL DEFAULT 0`);
   // Fornecedor (MOTONOW / EMENEZES / SHINERAY PRAZERES) — substitui o antigo
   // checkbox binário "Financiada Santander (EMENEZES)" no cadastro de moto.
   // A coluna booleana "santander" continua existindo e sendo usada pro cálculo
@@ -1391,12 +1396,12 @@ app.get('/externo/vendas-motos', externalApiAuth, async (req, res) => {
     if (como_chegou) { params.push(como_chegou); conds.push(`como_chegou ILIKE $${params.length}`); }
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
     const [vendas, comissoes] = await Promise.all([
-      db.q(`SELECT id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,valor,forma_pagamento,como_chegou,brinde,gasolina,entrega_valor,emplacamento,valor_compra,repasse,comissao_valor,santander,fornecedor,data_venda FROM vendas_motos ${where} ORDER BY data_venda DESC`, params),
+      db.q(`SELECT id,modelo,cor,chassi,filial_origem,filial_venda,nome_cliente,cpf,valor,forma_pagamento,como_chegou,brinde,gasolina,outros_gastos,entrega_valor,emplacamento,valor_compra,repasse,comissao_valor,santander,fornecedor,data_venda FROM vendas_motos ${where} ORDER BY data_venda DESC`, params),
       db.q('SELECT * FROM comissoes'),
     ]);
     const out = vendas.map(v => {
       const comRow = comissoes.find(c => String(c.modelo||'').toUpperCase().trim() === String(v.modelo||'').toUpperCase().trim());
-      const valorLiquido = calcularValorLiquido({ valor:v.valor, brinde:v.brinde, gasolina:v.gasolina, entrega_valor:v.entrega_valor, emplacamento:v.emplacamento });
+      const valorLiquido = calcularValorLiquido({ valor:v.valor, brinde:v.brinde, gasolina:v.gasolina, outros_gastos:v.outros_gastos, entrega_valor:v.entrega_valor, emplacamento:v.emplacamento });
       return { ...v, valor_liquido:valorLiquido, comissao: calcularComissaoComExcedente(comRow, valorLiquido) };
     });
     res.json(out);
@@ -1441,7 +1446,7 @@ app.get('/externo/resumo', externalApiAuth, async (req, res) => {
 const RECURSOS_EXTERNOS = {
   vendas_motos: {
     tabela: 'vendas_motos',
-    campos: ['id','modelo','cor','chassi','filial_origem','filial_venda','nome_cliente','cpf','valor','forma_pagamento','como_chegou','brinde','gasolina','entrega_valor','emplacamento','valor_compra','repasse','comissao_valor','santander','fornecedor','data_venda'],
+    campos: ['id','modelo','cor','chassi','filial_origem','filial_venda','nome_cliente','cpf','valor','forma_pagamento','como_chegou','brinde','gasolina','outros_gastos','entrega_valor','emplacamento','valor_compra','repasse','comissao_valor','santander','fornecedor','data_venda'],
     campoData: 'data_venda',
   },
   motos: {

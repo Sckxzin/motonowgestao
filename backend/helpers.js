@@ -84,12 +84,13 @@ function calcularComissao(modelo, valor) {
 // COMISSÃO SOBRE VALOR LÍQUIDO
 // ═══════════════════════════════════════════
 const CUSTO_CAPACETE = 145;
-function calcularValorLiquido({ valor, brinde, gasolina, entrega_valor, emplacamento }) {
+function calcularValorLiquido({ valor, brinde, gasolina, entrega_valor, emplacamento, outros_gastos }) {
   return Number(valor||0)
     - (brinde ? CUSTO_CAPACETE : 0)
     - Number(gasolina||0)
     - Number(entrega_valor||0)
-    - Number(emplacamento||0);
+    - Number(emplacamento||0)
+    - Number(outros_gastos||0);
 }
 function tierComissao(comissaoRow, valorLiquido) {
   if (!comissaoRow) return 30;
