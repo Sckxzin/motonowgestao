@@ -143,8 +143,11 @@ export default function Pendentes() {
                     <div className="field" style={{margin:0}}><label>Entrega (R$)</label>
                       <input className="inp" type="number" step="0.01" placeholder="0,00" value={edits[p.id]?.entrega_valor??''} onChange={e=>setEdit(p.id,'entrega_valor',e.target.value)} />
                     </div>
-                    <div className="field" style={{margin:0}}><label>Emplacamento (R$)</label>
-                      <input className="inp" type="number" step="0.01" placeholder="0,00" value={edits[p.id]?.emplacamento??''} onChange={e=>setEdit(p.id,'emplacamento',e.target.value)} />
+                  </div>
+                  <div style={{marginTop:10,padding:12,borderRadius:'var(--r)',border:'2px solid rgba(245,158,11,.45)',background:'var(--yeldim)'}}>
+                    <div className="field" style={{margin:0}}>
+                      <label style={{color:'var(--yel)',fontWeight:800,fontSize:13}}>📋 EMPLACAMENTO (R$) — confira antes de aprovar</label>
+                      <input className="inp" type="number" step="0.01" placeholder="0,00" style={{fontWeight:700,fontSize:16}} value={edits[p.id]?.emplacamento??''} onChange={e=>setEdit(p.id,'emplacamento',e.target.value)} />
                     </div>
                   </div>
                   <div style={{marginTop:10,fontSize:13,display:'flex',gap:16,flexWrap:'wrap'}}>
