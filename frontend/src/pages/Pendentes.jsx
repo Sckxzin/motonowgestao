@@ -63,20 +63,15 @@ export default function Pendentes() {
     return tierComissao(findComissaoRow(comissoes, p.modelo), p.valor);
   }
 
-  function temEmplacamentoDef(p) {
-    const ed = edits[p.id] || {};
-    return ed.temEmplacamento != null ? ed.temEmplacamento : null; // null = ainda não confirmado pelo diretor
-  }
-
   async function aprovar(id) {
     const ed = edits[id] || {};
     const p = lista.find(x=>x.id===id);
-    const temEmp = temEmplacamentoDef(p);
-    if (temEmp == null) { show('Confirme se teve emplacamento (Sim ou Não) antes de aprovar', 'err'); return; }
-    if (temEmp && !(Number(ed.emplacamento||0) > 0)) { show('Informe o valor do emplacamento', 'err'); return; }
+    // Quem diz se teve emplacamento é o vendedor, na hora da venda (p.emplacamento
+    // vem marcado de lá) — aqui só confere e informa o valor quando ele marcou que teve.
+    if (p.emplacamento && !(Number(ed.emplacamento||0) > 0)) { show('O vendedor marcou que teve emplacamento — informe o valor antes de aprovar', 'err'); return; }
     setAprovando(id);
     try {
-      await api.post(`/pendentes/${id}/aprovar`, { entrega_valor:Number(ed.entrega_valor||0), emplacamento: temEmp ? Number(ed.emplacamento||0) : 0 });
+      await api.post(`/pendentes/${id}/aprovar`, { entrega_valor:Number(ed.entrega_valor||0), emplacamento: p.emplacamento ? Number(ed.emplacamento||0) : 0 });
       setLista(p=>p.filter(x=>x.id!==id));
       show('Venda aprovada!');
     }
@@ -153,28 +148,20 @@ export default function Pendentes() {
                       <input className="inp" type="number" step="0.01" placeholder="0,00" value={edits[p.id]?.entrega_valor??''} onChange={e=>setEdit(p.id,'entrega_valor',e.target.value)} />
                     </div>
                   </div>
-                  {(() => {
-                    const temEmp = temEmplacamentoDef(p);
-                    const cor = temEmp==null ? 'rgba(245,158,11,.45)' : temEmp ? 'var(--yel)' : 'var(--grnbd)';
-                    const fundo = temEmp==null ? 'var(--yeldim)' : temEmp ? 'var(--yeldim)' : 'var(--grndim)';
-                    return (
-                      <div style={{marginTop:10,padding:12,borderRadius:'var(--r)',border:`2px solid ${cor}`,background:fundo}}>
-                        <label style={{color:temEmp===false?'var(--grn)':'var(--yel)',fontWeight:800,fontSize:13,display:'block',marginBottom:8}}>
-                          📋 TEVE EMPLACAMENTO? {temEmp==null && '— confirme antes de aprovar'}
-                        </label>
-                        <div style={{display:'flex',gap:8,marginBottom:temEmp?8:0}}>
-                          <button type="button" className={`btn btn-sm ${temEmp===true?'btn-s':'btn-g'}`} onClick={()=>setEdit(p.id,'temEmplacamento',true)}>✅ Sim</button>
-                          <button type="button" className={`btn btn-sm ${temEmp===false?'btn-s':'btn-g'}`} onClick={()=>{setEdit(p.id,'temEmplacamento',false);setEdit(p.id,'emplacamento',0);}}>❌ Não</button>
-                        </div>
-                        {temEmp===true && (
-                          <input className="inp" type="number" step="0.01" placeholder="0,00" style={{fontWeight:700,fontSize:16}} value={edits[p.id]?.emplacamento??''} onChange={e=>setEdit(p.id,'emplacamento',e.target.value)} />
-                        )}
-                        {temEmp===false && (
-                          <div style={{fontSize:12,color:'var(--grn)',fontWeight:600}}>Sem emplacamento — não desconta do valor líquido.</div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                  {/* Quem decide se teve emplacamento é o vendedor, na hora da venda —
+                      aqui só deixamos bem visível o que ele já marcou lá. */}
+                  {p.emplacamento ? (
+                    <div style={{marginTop:10,padding:12,borderRadius:'var(--r)',border:'2px solid rgba(245,158,11,.45)',background:'var(--yeldim)'}}>
+                      <label style={{color:'var(--yel)',fontWeight:800,fontSize:13,display:'block',marginBottom:8}}>
+                        📋 O VENDEDOR MARCOU: TEVE EMPLACAMENTO — informe o valor (R$)
+                      </label>
+                      <input className="inp" type="number" step="0.01" placeholder="0,00" style={{fontWeight:700,fontSize:16}} value={edits[p.id]?.emplacamento??''} onChange={e=>setEdit(p.id,'emplacamento',e.target.value)} />
+                    </div>
+                  ) : (
+                    <div style={{marginTop:10,padding:12,borderRadius:'var(--r)',border:'2px solid var(--grnbd)',background:'var(--grndim)'}}>
+                      <span style={{color:'var(--grn)',fontWeight:800,fontSize:13}}>✅ O VENDEDOR MARCOU: SEM EMPLACAMENTO</span>
+                    </div>
+                  )}
                   <div style={{marginTop:10,fontSize:13,display:'flex',gap:16,flexWrap:'wrap'}}>
                     <span><span style={{color:'var(--tx3)'}}>Valor líquido (venda − descontos): </span><b>{formatBRL(valorLiquidoPrevisto(p))}</b></span>
                   </div>
