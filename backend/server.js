@@ -1028,6 +1028,24 @@ app.get('/admin/ranking', auth, adminOnly, async (_, res) => {
   ]);
   res.json({ pecas,motos });
 });
+// Ajuste único: soma R$100 no repasse já gravado nas vendas aprovadas das
+// filiais de repasse obrigatório (reajuste de 2026-12-10 na tabela de
+// repasse, aplicado agora retroativamente ao histórico). A coluna
+// repasse_hist_ajustado marca o que já foi corrigido — pode clicar de novo
+// sem medo de somar duas vezes.
+app.post('/admin/ajustar-repasse-historico', auth, adminOnly, async (req, res) => {
+  try {
+    const r = await db.q(
+      `UPDATE vendas_motos SET repasse = repasse + 100, repasse_hist_ajustado = 1
+       WHERE filial_venda IN ('SAO JOSE','MARAGOGI','CATENDE','XEXEU')
+         AND repasse IS NOT NULL
+         AND (repasse_hist_ajustado IS NULL OR repasse_hist_ajustado = 0)
+       RETURNING id, modelo, filial_venda, repasse`
+    );
+    await registrarLog(req, 'AJUSTAR_REPASSE_HISTORICO', 'vendas_motos', '', `${r.length} venda(s) +R$100 no repasse`);
+    res.json({ atualizadas: r.length, vendas: r });
+  } catch(e) { res.status(500).json({ error:e.message }); }
+});
 
 // O servidor só começa a aceitar conexões depois que isso terminar (ver app.listen
 // no fim do arquivo) — evita que uma requisição chegue antes de tabelas como
@@ -1104,6 +1122,10 @@ const migracoesProntas = (async () => { try {
   // comissão) igual os outros descontos.
   await db.run(`ALTER TABLE vendas_motos_pendentes ADD COLUMN IF NOT EXISTS outros_gastos REAL DEFAULT 0`);
   await db.run(`ALTER TABLE vendas_motos ADD COLUMN IF NOT EXISTS outros_gastos REAL DEFAULT 0`);
+  // Marca quais vendas já tiveram o ajuste retroativo de +R$100 no repasse
+  // (ver POST /admin/ajustar-repasse-historico) — garante que o botão da
+  // diretoria pode ser clicado mais de uma vez sem dobrar o valor.
+  await db.run(`ALTER TABLE vendas_motos ADD COLUMN IF NOT EXISTS repasse_hist_ajustado INTEGER NOT NULL DEFAULT 0`);
   // Fornecedor (MOTONOW / EMENEZES / SHINERAY PRAZERES) — substitui o antigo
   // checkbox binário "Financiada Santander (EMENEZES)" no cadastro de moto.
   // A coluna booleana "santander" continua existindo e sendo usada pro cálculo

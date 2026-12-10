@@ -15,6 +15,7 @@ export default function Admin() {
   const [modUser, setModUser] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uf, setUf] = useState({ username:'', password:'', role:'FILIAL', cidade:'' });
+  const [ajustandoRepasse, setAjustandoRepasse] = useState(false);
 
   // Peças
   const [pecas, setPecas] = useState([]);
@@ -198,6 +199,21 @@ export default function Admin() {
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="card" style={{border:'1px solid rgba(245,158,11,.35)'}}>
+              <div className="clabel" style={{color:'var(--yel)'}}>🔧 Ajuste único — repasse histórico</div>
+              <div style={{fontSize:12,color:'var(--tx3)',marginBottom:10}}>
+                Soma R$100 ao repasse já gravado nas vendas aprovadas de São José, Maragogi, Catende e Xexeu (reajuste da tabela de repasse aplicado retroativamente). Seguro clicar mais de uma vez — só ajusta o que ainda não foi corrigido.
+              </div>
+              <button className="btn btn-p" disabled={ajustandoRepasse} onClick={async()=>{
+                if (!window.confirm('Aumentar em R$100 o repasse de todas as vendas já aprovadas em São José, Maragogi, Catende e Xexeu? Isso altera dados históricos de vendas.')) return;
+                setAjustandoRepasse(true);
+                try {
+                  const r = await api.post('/admin/ajustar-repasse-historico');
+                  show(`${r.data.atualizadas} venda(s) ajustada(s)!`);
+                } catch(e) { show(String(e),'err'); }
+                finally { setAjustandoRepasse(false); }
+              }}>{ajustandoRepasse ? <span className="spin" /> : 'Ajustar +R$100 no histórico'}</button>
             </div>
           </div>
         </>}
